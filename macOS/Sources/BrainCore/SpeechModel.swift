@@ -5,7 +5,7 @@ import CTranscribe
 import SwiftUI
 
 public enum SpeechModel: String, Sendable, CaseIterable, Identifiable {
-    case bundled, ultra, custom
+    case tiny, bundled, ultra, custom
     public var id: String { rawValue }
     public static let key = "Brain.SpeechModel.v1"
     public static let ultraFile = "parakeet-ultra-Q8_0.gguf"
@@ -16,12 +16,12 @@ public enum SpeechModel: String, Sendable, CaseIterable, Identifiable {
     }
     public static var selected: Self {
         if let value = UserDefaults.standard.string(forKey: key), let model = Self(rawValue: value) { return model }
-        return CustomWhisperModel().displayName == nil ? .bundled : .custom
+        return CustomWhisperModel().displayName == nil ? .tiny : .custom
     }
     public static var available: [Self] {
         allCases.filter { model in
             switch model {
-            case .bundled: true
+            case .tiny, .bundled: true
             case .ultra: FileManager.default.isReadableFile(atPath: ultraURL.path)
             case .custom: CustomWhisperModel().displayName != nil
             }
@@ -29,6 +29,7 @@ public enum SpeechModel: String, Sendable, CaseIterable, Identifiable {
     }
     public var title: String {
         switch self {
+        case .tiny: "Telegram TinyASR"
         case .bundled:
             #if os(iOS)
             "Whisper Small"
@@ -48,6 +49,7 @@ public enum SpeechModel: String, Sendable, CaseIterable, Identifiable {
             #else
             file = Bundle.main.url(forResource: "ggml-large-v3-q5_0", withExtension: "bin")
             #endif
+        case .tiny: file = Bundle.main.url(forResource: "en-ru-uk", withExtension: "tzf")
         case .custom: file = try CustomWhisperModel().selectedURL()
         case .ultra: file = Self.ultraURL
         }
@@ -260,6 +262,7 @@ SOFTWARE.
     public init(busy: Bool, custom: String?) { self.busy = busy; self.custom = custom }
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Link("TinyASR · GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain")!)
             ForEach(SpeechModel.available) { model in
                 Button {
                     choice = model.rawValue
@@ -269,7 +272,7 @@ SOFTWARE.
                           systemImage: choice == model.rawValue ? "checkmark.circle.fill" : "circle")
                 }.buttonStyle(.borderless).disabled(busy)
             }
-            Text("Speech is recognized on this device. Parakeet auto-detects 25 languages, including English and Russian.")
+            Text("TinyASR recognizes Russian, English and Ukrainian locally. Choose Whisper for other languages. Parakeet auto-detects 25 languages, including English and Russian.")
                 .font(.caption).foregroundStyle(.secondary)
             if downloads.installed {
                 Button("Remove Parakeet Ultra", role: .destructive) {
@@ -299,7 +302,7 @@ SOFTWARE.
                         ScrollView {
                             VStack(alignment: .leading, spacing: 14) {
                                 Text("Privacy Policy").font(.title2.bold())
-                                Text("Brain recognizes speech on your Mac, iPhone or iPad. Recordings and transcripts are stored locally. Recordings from Apple Watch transfer to the paired iPhone for transcription. Opening a note on Apple Watch requests its text from your iPhone.")
+                                Text("Brain recognizes speech on your Mac, iPhone or iPad. Recordings and transcripts are stored locally. Standard recordings from Apple Watch transfer to the paired iPhone for transcription. In Text only mode, the watch processes speech locally without saving audio. A text draft stays on the watch until you discard it or send it to the paired iPhone. Opening a note on Apple Watch requests its text from your iPhone.")
                                 Text("Audio is never sent to an AI service. Choosing a shared folder allows iCloud Drive or your selected provider to sync notes and folder settings. Audio is kept separately. Removing a note does not remove the recording.")
                                 Text("The included model works offline. Downloading Parakeet requests model files from Hugging Face and its delivery providers. They receive the model requested and ordinary network information such as your IP address. No recording or transcript is included.")
                                 Text("You can remove downloaded models here and revoke recording permission in system settings. Contact chrome@dmdrll.com with privacy questions.")

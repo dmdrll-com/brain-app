@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    MARKETING_VERSION: "0.5.36"
-    CURRENT_PROJECT_VERSION: "63"
+    MARKETING_VERSION: "0.5.37"
+    CURRENT_PROJECT_VERSION: "64"
     CODE_SIGN_STYLE: Automatic
 packages:
   BrainPackage:
@@ -23,6 +23,14 @@ targets:
     sources:
       - Sources/BrainApp
       - BrainMac
+      - path: ../TinyASR/.tinyasr/models/en-ru-uk.tzf
+        buildPhase: resources
+      - path: ../TinyASR/.tinyasr/models/silero_vad.onnx
+        buildPhase: resources
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../TinyASR/.tinyasr/models/tinylid.bin
+        buildPhase: resources
       - path: BrainMac/ThirdPartyNotices.txt
         buildPhase: resources
     preBuildScripts:
@@ -35,12 +43,13 @@ targets:
     info:
       path: BrainMac/Info.plist
       properties:
-        CFBundleDisplayName: Brain
-        CFBundleName: Brain
+        CFBundleDisplayName: Brain with TinyASR
+        CFBundleName: Brain with TinyASR
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         BrainRequirePublicationReview: true
+        BrainChromeWebStoreURL: https://chromewebstore.google.com/detail/brain-%E2%80%94-google-meet-conte/ahgkfkegjhimigcjlcnpfobjdcigacap
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSUIElement: true
@@ -52,8 +61,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios
         PRODUCT_NAME: Brain
-        MARKETING_VERSION: "0.5.36"
-        CURRENT_PROJECT_VERSION: "63"
+        MARKETING_VERSION: "0.5.37"
+        CURRENT_PROJECT_VERSION: "64"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: BrainMac/BrainMac.entitlements
         ENABLE_APP_SANDBOX: YES

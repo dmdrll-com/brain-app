@@ -44,3 +44,28 @@ func completedRecordingCheckpoint() async throws {
     let resumed = try await worker.transcribe(audio: audio, model: custom, checkpoint: checkpoint)
     #expect(resumed == "Custom fixture")
 }
+
+@Test("TinyASR recognizes iPhone-format PCM and resumes checkpoints",
+      .enabled(if: ProcessInfo.processInfo.environment["BRAIN_SPEECH_PCM"] != nil))
+func tinyMobileRecording() async throws {
+    let fixture = try #require(ProcessInfo.processInfo.environment["BRAIN_SPEECH_PCM"])
+    let raw = try Data(contentsOf: URL(fileURLWithPath: fixture))
+    let bufferFormat = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    let frames = AVAudioFrameCount(raw.count / 4)
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: bufferFormat, frameCapacity: frames))
+    buffer.frameLength = frames
+    _ = raw.copyBytes(to: UnsafeMutableRawBufferPointer(start: buffer.floatChannelData![0], count: raw.count))
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let audio = root.appendingPathComponent("note.caf")
+    do { let f = try AVAudioFile(forWriting: audio, settings: bufferFormat.settings); try f.write(from: buffer) }
+    let model = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("TinyASR/.tinyasr/models/en-ru-uk.tzf")
+    let checkpoint = root.appendingPathComponent("progress.json")
+    let transcriber = OfflineRecordingTranscriber()
+    let text = try await transcriber.transcribe(audio: audio, model: model, checkpoint: checkpoint)
+    #expect(text.lowercased().contains("пятниц"))
+    let resumed = try await transcriber.transcribe(audio: audio, model: model, checkpoint: checkpoint)
+    #expect(resumed == text)
+}

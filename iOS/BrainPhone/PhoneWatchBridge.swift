@@ -82,6 +82,24 @@ extension PhoneWatchBridge {
         let reply = WatchReply(handler: replyHandler)
         Task { @MainActor in
             do {
+                if let note = try? JSONDecoder().decode(WatchTextNote.self, from: messageData) {
+                    guard !note.text.isEmpty, note.created.timeIntervalSince1970.isFinite else { reply.send(Data()); return }
+                    let destination = try RecordingDestinations.inboxFolder()
+                    let scoped = destination.scope?.startAccessingSecurityScopedResource() ?? false
+                    defer { if scoped { destination.scope?.stopAccessingSecurityScopedResource() } }
+                    let stamp = DateFormatter()
+                    stamp.locale = Locale(identifier: "en_US_POSIX")
+                    stamp.timeZone = TimeZone(secondsFromGMT: 0)
+                    stamp.dateFormat = "yyyy-MM-dd HHmm"
+                    let filename = "\(stamp.string(from: note.created)) Watch note \(note.id.uuidString.lowercased()).md"
+                    let file = destination.folder.appendingPathComponent(filename)
+                    let content = Data(("# Watch note\n\n" + note.text + "\n\n*Telegram TinyASR · Apple Watch · Text only*\n").utf8)
+                    if !FileManager.default.fileExists(atPath: file.path) {
+                        try content.write(to: file, options: .withoutOverwriting)
+                    }
+                    reply.send(try Data(contentsOf: file) == content ? Data([1]) : Data())
+                    return
+                }
                 let request = try JSONDecoder().decode(NoteRequest.self, from: messageData)
                 let page = try await InboxController().watchPage(request)
                 reply.send(try JSONEncoder().encode(page))

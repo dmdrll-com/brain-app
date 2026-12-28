@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "BrainAppSupport", targets: ["BrainAppSupport"]),
         .executable(name: "Brain", targets: ["BrainApp"])
     ],
+    dependencies: [.package(path: "../TinyASR")],
     targets: [
         .binaryTarget(
             name: "WhisperFramework",
@@ -24,7 +25,7 @@ let package = Package(
         .binaryTarget(name: "CTranscribe",
             url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip",
             checksum: "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"),
-        .target(name: "BrainCore", dependencies: [.target(name: "CTranscribe", condition: .when(platforms: [.macOS, .iOS]))]),
+        .target(name: "BrainCore", dependencies: [.product(name: "BrainSpeech", package: "TinyASR"), .target(name: "CTranscribe", condition: .when(platforms: [.macOS, .iOS]))]),
         .target(name: "BrainMobileCore", dependencies: ["BrainCore"]),
         .target(name: "BrainOfflineTranscription", dependencies: ["BrainCore", "WhisperFramework"]),
         .target(name: "BrainAppSupport", dependencies: ["BrainCore", "WhisperFramework"]),

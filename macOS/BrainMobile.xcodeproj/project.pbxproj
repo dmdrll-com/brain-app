@@ -9,18 +9,23 @@
 /* Begin PBXBuildFile section */
 		24A501B3E924E726B36E98EC /* TranscriptionProblemReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5929599AEC33E81A43FE674E /* TranscriptionProblemReportView.swift */; };
 		30BD43CBE5E1965609CDF078 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198327B7A41549AB8C2900AB /* InboxView.swift */; };
+		423381ACC190E53F516163C6 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AF2902C44B2483561336D921 /* LICENSE */; };
+		552E365DE29BD83FA1FF1E9E /* en-ru-uk.tzf in Resources */ = {isa = PBXBuildFile; fileRef = A318B8584E5E1091A01B1F77 /* en-ru-uk.tzf */; };
 		58FBF305ECD8E89CBB26D1FB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 211830668D25BD3B54322B7B /* Assets.xcassets */; };
 		622DBE8787B14C6128642E0B /* BrainAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = EA9F5A4B1AF97A6BF7A54EA4 /* BrainAppSupport */; };
 		6DC2C2AE86CE20708640581B /* RecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77264D1EF683547FDB4E08B6 /* RecordingPanel.swift */; };
 		70F82002FEF7AD54F94704F2 /* BrainCore in Frameworks */ = {isa = PBXBuildFile; productRef = BD706EEF074A45DD712906FA /* BrainCore */; };
 		8473365E77CB6EDE5EE34304 /* RecordingDisplaySize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 690A823DA5FC572CD9C13BAD /* RecordingDisplaySize.swift */; };
+		906C186C31B4FCFB297425E7 /* silero_vad.onnx in Resources */ = {isa = PBXBuildFile; fileRef = BA3A2D8FBBEF54366E7D2599 /* silero_vad.onnx */; };
 		CF3ECC7AA823908B547623C4 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2855093A5F61FB8EB9754598 /* PrivacyInfo.xcprivacy */; };
 		EC676E9336891BEDA4D2D761 /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = 19A23D0BF613FEFF640B050F /* ThirdPartyNotices.txt */; };
 		F5D782260075FC9A043648F8 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = F5644C9BFFABF683CF1C89AB /* AppIcon.icon */; };
+		F93415D76D5B69BA53F36DBA /* tinylid.bin in Resources */ = {isa = PBXBuildFile; fileRef = 0A84359C793C89107CDD701E /* tinylid.bin */; };
 		FB9C2C1D72F69509AEF6DEF1 /* BrainApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2DC2BEBD4E9F03F652A36A /* BrainApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0A84359C793C89107CDD701E /* tinylid.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = tinylid.bin; sourceTree = "<group>"; };
 		198327B7A41549AB8C2900AB /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		19A23D0BF613FEFF640B050F /* ThirdPartyNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices.txt; sourceTree = "<group>"; };
 		211830668D25BD3B54322B7B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -31,8 +36,11 @@
 		690A823DA5FC572CD9C13BAD /* RecordingDisplaySize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingDisplaySize.swift; sourceTree = "<group>"; };
 		77264D1EF683547FDB4E08B6 /* RecordingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPanel.swift; sourceTree = "<group>"; };
 		8E3EC32837F7FAEFA83D5C67 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		A318B8584E5E1091A01B1F77 /* en-ru-uk.tzf */ = {isa = PBXFileReference; path = "en-ru-uk.tzf"; sourceTree = "<group>"; };
 		A75DDC1D039E2E8167A69F7E /* macOS */ = {isa = PBXFileReference; lastKnownFileType = folder; name = macOS; path = .; sourceTree = SOURCE_ROOT; };
 		AB2DC2BEBD4E9F03F652A36A /* BrainApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainApp.swift; sourceTree = "<group>"; };
+		AF2902C44B2483561336D921 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
+		BA3A2D8FBBEF54366E7D2599 /* silero_vad.onnx */ = {isa = PBXFileReference; path = silero_vad.onnx; sourceTree = "<group>"; };
 		F5644C9BFFABF683CF1C89AB /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -91,11 +99,33 @@
 			path = BrainMac;
 			sourceTree = "<group>";
 		};
+		B3332A0535ECF20E357D421E /* models */ = {
+			isa = PBXGroup;
+			children = (
+				A318B8584E5E1091A01B1F77 /* en-ru-uk.tzf */,
+				BA3A2D8FBBEF54366E7D2599 /* silero_vad.onnx */,
+				0A84359C793C89107CDD701E /* tinylid.bin */,
+			);
+			name = models;
+			path = ../TinyASR/.tinyasr/models;
+			sourceTree = "<group>";
+		};
+		C9867C1C50505B2AF8D64C73 /* brain */ = {
+			isa = PBXGroup;
+			children = (
+				AF2902C44B2483561336D921 /* LICENSE */,
+			);
+			name = brain;
+			path = ..;
+			sourceTree = "<group>";
+		};
 		EB17C35194F180936770813C = {
 			isa = PBXGroup;
 			children = (
+				C9867C1C50505B2AF8D64C73 /* brain */,
 				268CCE546D910082ABAC8A23 /* BrainApp */,
 				7D57AA60F2007820F4EA8DEE /* BrainMac */,
+				B3332A0535ECF20E357D421E /* models */,
 				2DA97BA36EF9EC5A45CDF00F /* Packages */,
 				5DEB779868BCCB2E0B08DDE7 /* Products */,
 			);
@@ -170,8 +200,12 @@
 			files = (
 				F5D782260075FC9A043648F8 /* AppIcon.icon in Resources */,
 				58FBF305ECD8E89CBB26D1FB /* Assets.xcassets in Resources */,
+				423381ACC190E53F516163C6 /* LICENSE in Resources */,
 				CF3ECC7AA823908B547623C4 /* PrivacyInfo.xcprivacy in Resources */,
 				EC676E9336891BEDA4D2D761 /* ThirdPartyNotices.txt in Resources */,
+				552E365DE29BD83FA1FF1E9E /* en-ru-uk.tzf in Resources */,
+				906C186C31B4FCFB297425E7 /* silero_vad.onnx in Resources */,
+				F93415D76D5B69BA53F36DBA /* tinylid.bin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -242,7 +276,7 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
 				CODE_SIGN_ENTITLEMENTS = BrainMac/BrainMac.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 63;
+				CURRENT_PROJECT_VERSION = 64;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -252,7 +286,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.5.36;
+				MARKETING_VERSION = 0.5.37;
 				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios;
 				PRODUCT_NAME = Brain;
 				SDKROOT = macosx;
@@ -295,7 +329,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 63;
+				CURRENT_PROJECT_VERSION = 64;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -315,7 +349,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.5.36;
+				MARKETING_VERSION = 0.5.37;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -364,7 +398,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 63;
+				CURRENT_PROJECT_VERSION = 64;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -378,7 +412,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.5.36;
+				MARKETING_VERSION = 0.5.37;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -399,7 +433,7 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
 				CODE_SIGN_ENTITLEMENTS = BrainMac/BrainMac.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 63;
+				CURRENT_PROJECT_VERSION = 64;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -409,7 +443,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.5.36;
+				MARKETING_VERSION = 0.5.37;
 				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios;
 				PRODUCT_NAME = Brain;
 				SDKROOT = macosx;

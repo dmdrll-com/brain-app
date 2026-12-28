@@ -51,10 +51,31 @@ public struct LocalWhisperTranscriber: TranscriptionProvider, Sendable {
 
     public init(configuration: WhisperConfiguration) {
         self.configuration = configuration
-        identifier = configuration.modelURL.pathExtension == "gguf" ? "parakeet-ultra" : "whisper.cpp-\(configuration.modelURL.lastPathComponent.hasPrefix("ggml-") ? "bundled" : "custom"):\(configuration.modelURL.lastPathComponent):\(configuration.language)"
+        identifier = configuration.modelURL.pathExtension == "tzf" ? "Telegram TinyASR" : configuration.modelURL.pathExtension == "gguf" ? "parakeet-ultra" : "whisper.cpp-\(configuration.modelURL.lastPathComponent.hasPrefix("ggml-") ? "bundled" : "custom"):\(configuration.modelURL.lastPathComponent):\(configuration.language)"
     }
 
     @concurrent public func transcribe(record: MeetingRecord, packageURL: URL) async throws -> [TranscriptSegment] {
+        if configuration.modelURL.pathExtension == "tzf" {
+            guard !record.audioEvidence.isEmpty else { throw LocalWhisperError.inputMissing("audio") }
+            let engine = try TinyRecognizer(url: configuration.modelURL)
+            var result: [TranscriptSegment] = []
+            for evidence in record.audioEvidence.sorted(by: evidenceOrder) {
+                let samples = try await Self.decodeMono16kFloatAudio(packageURL.appendingPathComponent(evidence.relativePath))
+                for range in UltraSession.ranges(samples) {
+                    try Task.checkCancellation()
+                    let words = try samples[range].withUnsafeBufferPointer { try engine.recognize($0, language: configuration.language) }
+                    guard let first = words.first, let last = words.last else { continue }
+                    let offset = evidence.startTime + Double(range.lowerBound) / 16000
+                    let start = offset + first.start
+                    let end = offset + last.end
+                    result.append(TranscriptSegment(id: deterministicID(recordID: record.id, channel: evidence.channel,
+                        startMS: Int(start * 1000), endMS: Int(end * 1000)), channel: evidence.channel,
+                        startTime: start, endTime: end, text: words.map(\.text).joined(separator: " "), confidence: nil, isFinal: true))
+                }
+            }
+            guard !result.isEmpty else { throw TinyError.decode }
+            return result.sorted { $0.startTime < $1.startTime }
+        }
         if configuration.modelURL.pathExtension == "gguf" {
             guard !record.audioEvidence.isEmpty else { throw LocalWhisperError.inputMissing("audio") }
             let engine = try UltraSession(url: configuration.modelURL)

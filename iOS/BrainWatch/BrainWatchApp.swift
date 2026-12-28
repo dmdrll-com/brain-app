@@ -56,6 +56,7 @@ final class WatchController: ObservableObject {
 }
 
 private struct WatchRootView: View {
+    @State private var showingLive = false
     @State private var showingNotes = false
     @ObservedObject var controller: WatchController
     @ObservedObject private var recording = MobileRecordingController.shared
@@ -90,11 +91,14 @@ private struct WatchRootView: View {
             }
             .overlay(alignment: .bottom) {
                 if !recording.isRecording && !recording.isStarting {
-                    Button("Inbox") { showingNotes = true }
-                        .buttonStyle(.bordered)
-                        .fixedSize()
+                    HStack {
+                        Button("Text only") { showingLive = true }
+                            .accessibilityIdentifier("brain.watch.live")
+                        Button("Inbox") { showingNotes = true }
+                    }.buttonStyle(.bordered).font(.caption).minimumScaleFactor(0.7)
                 }
             }
+            .sheet(isPresented: $showingLive) { NavigationStack { LiveNoteView() } }
             .sheet(isPresented: $showingNotes) { WatchNotes() }
             .onOpenURL { url in if url.scheme == "brain", url.host == "capture" { recording.toggle() } }
             .task { recording.consumeShortcut(); recording.resumePending() }

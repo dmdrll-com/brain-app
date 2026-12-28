@@ -82,7 +82,7 @@ struct BrainApp: App {
         inbox.onFoldersChanged = { workflow.connectedTranscriptFolders = $0 }
         let showInbox: @MainActor () -> Void = {
             guard notesFolder.isSetupComplete else {
-                presenter.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: 640)) {
+                presenter.show(title: "Brain with TinyASR Settings", defaultSize: NSSize(width: 520, height: 640)) {
                     BrainSettingsView(launchAtLogin: launch, notesFolder: notesFolder, meeting: workflow, localConnection: connection, inbox: inbox)
                 }
                 return
@@ -140,9 +140,9 @@ struct BrainApp: App {
         appDelegate.showControls = {
             if notesFolder.isSetupComplete { inbox.requestPromptOnOpen() }
             if notesFolder.isSetupComplete {
-                controlsPresenter.show(title: "Brain", defaultSize: NSSize(width: 144, height: 144)) { controls }
+                controlsPresenter.show(title: "Brain with TinyASR", defaultSize: NSSize(width: 144, height: 144)) { controls }
             } else {
-                presenter.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: 640)) {
+                presenter.show(title: "Brain with TinyASR Settings", defaultSize: NSSize(width: 520, height: 640)) {
                     BrainSettingsView(launchAtLogin: launch, notesFolder: notesFolder, meeting: workflow, localConnection: connection, inbox: inbox)
                 }
             }
@@ -351,7 +351,7 @@ private struct BrainMenuView: View {
                 HStack {
                     Button {
                         NSApplication.shared.windows.first { $0 is RecordingPanel }?.orderOut(nil)
-                        settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
+                        settingsWindow.show(title: "Brain with TinyASR Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
                             BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
                         }
                     } label: {

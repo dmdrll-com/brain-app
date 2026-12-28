@@ -18,3 +18,9 @@ struct NotePage: Codable, Sendable {
     var next: Int?
     var issue: String?
 }
+
+struct WatchTextNote: Codable, Sendable {
+    let id: UUID
+    let created: Date
+    let text: String
+}

@@ -220,3 +220,17 @@ func localUltraPipeline() async throws {
     let transcript = try await provider.transcribe(record: record, packageURL: root)
     #expect(transcript.contains { $0.text.lowercased().contains("пятниц") && $0.startTime >= 2 })
 }
+
+@Test("Bundled TinyASR processes an offline recording with time offsets",
+      .enabled(if: ProcessInfo.processInfo.environment["BRAIN_TINY_FIXTURE"] != nil))
+func localTinyPipeline() async throws {
+    let fixture = try #require(ProcessInfo.processInfo.environment["BRAIN_TINY_FIXTURE"])
+    let root = URL(fileURLWithPath: fixture)
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("TinyASR/.tinyasr/models/en-ru-uk.tzf")
+    let provider = LocalWhisperTranscriber(configuration: WhisperConfiguration(modelURL: url))
+    let record = MeetingRecord(id: MeetingID(rawValue: UUID()), title: "Fixture", startedAt: Date(),
+        audioEvidence: [AudioEvidence(channel: .microphone, relativePath: "qa59.aiff", startTime: 2, endTime: 9)])
+    let transcript = try await provider.transcribe(record: record, packageURL: root)
+    #expect(transcript.contains { $0.text.lowercased().contains("пятниц") && $0.startTime >= 2 })
+}

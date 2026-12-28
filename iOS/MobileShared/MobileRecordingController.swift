@@ -67,7 +67,10 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
         if isRecording || isStarting { stop() } else { start() }
     }
 
+    var liveBusy = false
+
     private func start() {
+        guard !liveBusy else { return }
         guard !isRecording, !isStarting else { return }
         #if os(iOS)
         MobileCrashReportCollector.record(.recordRequested)

@@ -52,9 +52,10 @@ public actor OfflineRecordingTranscriber {
         if file.framePosition == file.length { return parts.joined(separator: " ") }
         var configuration = whisper_context_default_params()
         configuration.use_gpu = false
+        let tiny = model.pathExtension == "tzf" ? try TinyRecognizer(url: model) : nil
         let ultra = model.pathExtension == "gguf" ? try UltraSession(url: model) : nil
-        let whisper = ultra == nil ? whisper_init_from_file_with_params(model.path, configuration) : nil
-        guard ultra != nil || whisper != nil else { throw OfflineRecordingError.missingModel }
+        let whisper = ultra == nil && tiny == nil ? whisper_init_from_file_with_params(model.path, configuration) : nil
+        guard tiny != nil || ultra != nil || whisper != nil else { throw OfflineRecordingError.missingModel }
         defer { if let whisper { whisper_free(whisper) } }
         func persistProgress() throws {
             guard let checkpoint else { return }
@@ -67,12 +68,15 @@ public actor OfflineRecordingTranscriber {
             try file.read(into: buffer, frameCount: AVAudioFrameCount(min(480_000, file.length - file.framePosition)))
             guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { throw OfflineRecordingError.decoding }
             let samples = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
-            if let ultra {
+            if tiny != nil || ultra != nil {
                 let frames = UltraSession.cut(samples)
                 if frames < samples.count { file.framePosition -= Int64(samples.count - frames) }
                 let clip = UnsafeBufferPointer(rebasing: samples.prefix(frames))
                 if clip.contains(where: { abs($0) > 0.001 }) {
-                    let text = try ultra.run(clip)
+                    let text: String
+                    if let tiny { text = try tiny.recognize(clip).map(\.text).joined(separator: " ") }
+                    else if let ultra { text = try ultra.run(clip) }
+                    else { throw OfflineRecordingError.missingModel }
                     if !text.isEmpty { parts.append(text) }
                 }
                 try persistProgress()
