@@ -11,12 +11,11 @@ struct BrainWatchApp: App {
         WindowGroup {
             NavigationStack { LiveNoteView(note: note) }
                 .onOpenURL { url in
-                    if url.scheme == "brain", url.host == "capture" { note.openCapture() }
+                    if url.scheme == "brain", url.host == "capture" { note.handleCaptureLaunch() }
                 }
-                .task { note.activate() }
         }
-        .onChange(of: phase) { _, phase in
-            if phase == .active { note.flush() }
+        .onChange(of: phase, initial: true) { _, phase in
+            note.sceneChanged(phase)
         }
     }
 }

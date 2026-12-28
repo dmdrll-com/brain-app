@@ -28,7 +28,7 @@ struct BrainWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        Link(destination: URL(string: "brain://capture")!) {
+        Group {
             if listening {
                 Circle()
                     .fill(.white)
@@ -44,6 +44,7 @@ struct BrainWidgetView: View {
                     .font(.headline)
             }
         }
+        .widgetURL(URL(string: "brain://capture"))
         .containerBackground(.fill.tertiary, for: .widget)
         .accessibilityLabel(listening ? "View dictation" : "Start dictation")
     }

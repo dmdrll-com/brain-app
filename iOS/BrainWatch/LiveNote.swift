@@ -209,6 +209,22 @@ private final class LiveInput: @unchecked Sendable {
         openCapture()
     }
 
+    private var launch = CaptureLaunch()
+    private var foreground = false
+
+    func sceneChanged(_ phase: ScenePhase) {
+        foreground = phase == .active
+        if foreground { activate() }
+        handleCaptureLaunch(request: false)
+        if foreground { flush() }
+    }
+
+    func handleCaptureLaunch(request: Bool = true) {
+        if launch.update(request: request, foreground: foreground, busy: active || finishing) {
+            openCapture()
+        }
+    }
+
     func openCapture() {
         guard !active, !finishing else { return }
         activate()

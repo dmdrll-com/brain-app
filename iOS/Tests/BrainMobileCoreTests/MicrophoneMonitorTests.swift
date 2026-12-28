@@ -33,3 +33,21 @@ import Testing
     meter.sample(frames: 47999, rate: 48000)
     #expect(meter.seconds == before + 1)
 }
+
+@Test func widgetLaunchWaitsForForegroundAndDoesNotToggle() {
+    var gate = CaptureLaunch()
+    #expect(gate.update(request: false, foreground: true, busy: false) == false)
+    #expect(gate.update(request: true, foreground: false, busy: false) == false)
+    #expect(gate.update(request: false, foreground: true, busy: false) == true)
+    #expect(gate.update(request: false, foreground: true, busy: false) == false)
+    #expect(gate.update(request: true, foreground: true, busy: true) == false)
+    #expect(gate.update(request: false, foreground: true, busy: false) == false)
+    #expect(gate.update(request: true, foreground: true, busy: false) == true)
+}
+
+@Test func staleWidgetRequestDoesNotStartLater() {
+    var gate = CaptureLaunch()
+    let start = ContinuousClock.now
+    #expect(gate.update(request: true, foreground: false, busy: false, now: start) == false)
+    #expect(gate.update(request: false, foreground: true, busy: false, now: start + .seconds(11)) == false)
+}

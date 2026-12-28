@@ -25,7 +25,7 @@ struct RecordVoiceCommandIntent: AppIntent {
             UserDefaults.standard.set(UserDefaults.standard.integer(forKey: key) + 1, forKey: key)
         }
         #else
-        LiveNote.shared.toggle()
+        LiveNote.shared.handleCaptureLaunch()
         #endif
         return .result()
     }

@@ -58,3 +58,21 @@ public struct CaptureMeter: Sendable {
             : String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
     }
 }
+
+/// WidgetKit may deliver the URL before the Watch scene is active.
+public struct CaptureLaunch: Sendable {
+    private var requestedAt: ContinuousClock.Instant?
+    public init() {}
+
+    public mutating func update(request: Bool, foreground: Bool, busy: Bool,
+                                now: ContinuousClock.Instant = .now) -> Bool {
+        if busy {
+            requestedAt = nil
+            return false
+        }
+        if request { requestedAt = now }
+        guard let timestamp = requestedAt, foreground else { return false }
+        requestedAt = nil
+        return timestamp.duration(to: now) < .seconds(10)
+    }
+}
