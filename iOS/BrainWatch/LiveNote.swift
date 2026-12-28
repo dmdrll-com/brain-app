@@ -284,7 +284,9 @@ private final class LiveInput: @unchecked Sendable {
             let data = try Data(contentsOf: first)
             let key = first.deletingPathExtension().lastPathComponent
             inFlight = key
-            session.sendMessageData(data) { reply in
+            // WatchConnectivity delivers both callbacks off the main actor, possibly
+            // during the next recording. Keep the callback entry points nonisolated.
+            session.sendMessageData(data) { @Sendable reply in
                 Task { @MainActor in
                     if reply == Data([1]) { self.received(key) }
                     else if self.inFlight == key {
@@ -292,7 +294,7 @@ private final class LiveInput: @unchecked Sendable {
                         self.message = "Check Inbox access on iPhone"
                     }
                 }
-            } errorHandler: { _ in
+            } errorHandler: { @Sendable _ in
                 Task { @MainActor in
                     guard self.inFlight == key else { return }
                     self.inFlight = nil

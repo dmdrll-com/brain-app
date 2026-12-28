@@ -11,7 +11,7 @@ Both apps live on `main`. Each directory is an independent Swift package and Xco
 | Directory | Source baseline | Xcode scheme | Minimum OS |
 | --- | --- | --- | --- |
 | [macOS](macOS) | 0.5.37 (73) | BrainMac | macOS 15, Apple silicon |
-| [iOS](iOS) | 1.0.1 (74) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
+| [iOS](iOS) | 1.0.1 (75) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
 
 These are development projects with example bundle identifiers and automatic signing. No distribution profiles or signing keys are required for simulator builds.
 
