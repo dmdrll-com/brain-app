@@ -2,18 +2,23 @@
 import BrainCore
 import BrainMobileCore
 import SwiftUI
+import Combine
 import WatchConnectivity
+import Synchronization
 import os
 
 // Audio stays in bounded memory. The audio callback never runs the decoder.
 private final class LiveInput: @unchecked Sendable {
-    let blocks = AsyncThrowingStream<[Float], Error>.makeStream(bufferingPolicy: .bufferingOldest(16))
+    let buffers = Atomic<UInt32>(0)
+    // Allow a bounded startup backlog while the model loads after activating the mic.
+    let blocks = AsyncThrowingStream<[Float], Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
     func accept(_ buffer: AVAudioPCMBuffer, _: AVAudioTime) {
         guard buffer.frameLength > 0 else { return }
         guard buffer.format.channelCount > 0, let samples = buffer.floatChannelData?[0] else {
             blocks.continuation.finish(throwing: TinyError.decode)
             return
         }
+        buffers.wrappingAdd(1, ordering: .relaxed)
         if case .dropped = blocks.continuation.yield(Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))) {
             blocks.continuation.finish(throwing: TinyError.decode)
         }
@@ -89,6 +94,47 @@ private final class LiveInput: @unchecked Sendable {
     private var inFlight: String?
     private var retry: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
+    private var stoppedReason: String?
+
+    private func monitor(_ input: LiveInput, engine: AVAudioEngine, rate: Double) {
+        heartbeat = Task { @MainActor in
+            var state = MicrophoneMonitor()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard self.active, self.input === input else { return }
+                switch state.check(buffers: input.buffers.load(ordering: .relaxed), running: engine.isRunning) {
+                case .wait: break
+                case .show, .renew: CaptureStatus.publish(true)
+                case .recover:
+                    CaptureStatus.publish(false)
+                    let format = engine.inputNode.outputFormat(forBus: 0)
+                    guard format.sampleRate == rate, format.channelCount > 0 else {
+                        self.interrupt()
+                        return
+                    }
+                    do {
+                        // A route reconfiguration may stop the engine without interrupting
+                        // the audio session. Reuse the same tap, decoder and note ID.
+                        if engine.isRunning { engine.stop() }
+                        try engine.start()
+                    } catch {
+                        self.interrupt()
+                        return
+                    }
+                case .stop:
+                    self.interrupt()
+                    return
+                }
+            }
+        }
+    }
+
+    func interrupt() {
+        guard active else { return }
+        stoppedReason = "Microphone interrupted. Tap B to restart."
+        interrupted = stoppedReason ?? ""
+        stop()
+    }
     private var ready = false
     @Published private(set) var interrupted = ""
     private var nextSample = ContinuousClock.now
@@ -203,6 +249,7 @@ private final class LiveInput: @unchecked Sendable {
 
     func start(_ language: String) async {
         guard !active, !finishing, ready else { return }
+        stoppedReason = nil
         active = true
         text = ""
         current = ""
@@ -213,15 +260,13 @@ private final class LiveInput: @unchecked Sendable {
         defer {
             stop()
             finishing = false
+            if let stoppedReason { message = stoppedReason }
             UserDefaults.standard.removeObject(forKey: checkpoint)
         }
         let audio = AVAudioSession.sharedInstance()
         let granted = await AVAudioApplication.requestRecordPermission()
         guard granted, active else { message = granted ? "" : "Microphone access needed"; return }
         do {
-            mark("Loading TinyASR")
-            let model = try await LiveInput.loadModel()
-            guard active else { message = ""; return }
             mark("Starting microphone")
             try audio.setCategory(.record, mode: .default)
             try audio.setActive(true)
@@ -235,13 +280,9 @@ private final class LiveInput: @unchecked Sendable {
             self.engine = engine
             node.installTap(onBus: 0, bufferSize: 2048, format: nil, block: input.accept)
             try engine.start()
-            CaptureStatus.publish(true)
-            heartbeat = Task {
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(300)) } catch { break }
-                    CaptureStatus.publish(true)
-                }
-            }
+            monitor(input, engine: engine, rate: format.sampleRate)
+            mark("Loading TinyASR")
+            let model = try await LiveInput.loadModel()
             mark("Listening")
             message = "Listening…"
             let result = try await input.recognize(model: model, rate: format.sampleRate, language: language) { value, seal in
@@ -262,8 +303,8 @@ private final class LiveInput: @unchecked Sendable {
         active = false
         finishing = true
         heartbeat?.cancel()
-        engine?.stop()
         CaptureStatus.publish(false)
+        engine?.stop()
         engine?.inputNode.removeTap(onBus: 0)
         engine = nil
         input?.blocks.continuation.finish()
@@ -290,10 +331,12 @@ struct LiveNoteView: View {
             .accessibilityIdentifier("brain.watch.recording.toggle")
         }
         .ignoresSafeArea()
-        .overlay(alignment: .topLeading) {
-            Button { inbox = true } label: {
-                Image(systemName: "tray").frame(width: 42, height: 38).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Inbox").disabled(note.active || note.finishing)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { inbox = true } label: { Image(systemName: "tray") }
+                    .accessibilityLabel("Inbox")
+                    .disabled(note.active || note.finishing)
+            }
         }
         .overlay(alignment: .bottom) {
             if note.active {
@@ -310,7 +353,6 @@ struct LiveNoteView: View {
                 }.buttonStyle(.plain).accessibilityLabel("Language and delivery")
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $languages) {
             NavigationStack {
                 List {
@@ -327,9 +369,10 @@ struct LiveNoteView: View {
             }
         }
         .sheet(isPresented: $inbox) { WatchNotes() }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in note.stop() }
-        .onReceive(NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange)) { _ in
-            if note.active && note.message == "Listening…" { note.stop() }
-        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)) { event in
+                if let kind = event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                   kind == AVAudioSession.InterruptionType.began.rawValue { note.interrupt() }
+            }
     }
 }

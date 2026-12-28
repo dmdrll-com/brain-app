@@ -11,7 +11,7 @@ Both apps live on `main`. Each directory is an independent Swift package and Xco
 | Directory | Source baseline | Xcode scheme | Minimum OS |
 | --- | --- | --- | --- |
 | [macOS](macOS) | 0.5.37 (68) | BrainMac | macOS 15, Apple silicon |
-| [iOS](iOS) | 1.0.1 (70) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
+| [iOS](iOS) | 1.0.1 (71) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
 
 These are development projects with example bundle identifiers and automatic signing. No distribution profiles or signing keys are required for simulator builds.
 
@@ -43,6 +43,8 @@ Telegram TinyASR recognizes Russian, English and Ukrainian offline. Mac and iPho
 On iPhone use **Choose Shared Settings Folder** to select the Brain folder in iCloud Drive. On the paired Watch, choose a language using the gear. Tap **B** to start or stop. A dot on the complication indicates dictation. WidgetKit may delay updates. The Watch processes audio in memory and stores only text. Recording can be interrupted by watchOS, low power or hardware limitations.
 
 On watchOS the build uses a separate copy of the pinned Rust source. The watch-source.sh script limits the temporary buffer pool to 1 MiB and puts large static model weights in read-only file mappings. Only model data is written to the unlinked backing files. Runtime attention matrices and microphone samples remain in memory. If a session disappears unexpectedly, reopen the gear menu to see the last recorded stage and approximate memory headroom. This diagnostic stays on the Watch.
+
+On Apple Watch, open Inbox from the top right. Tap B or the complication to start or stop dictation. The complication shows a white circle with a black dot while microphone buffers arrive. WidgetKit can delay updates. Brain attempts to restart a stalled audio stream once. If watchOS interrupts the microphone, tap B to start again.
 
 The Watch seals text near pauses after 15 seconds or at 30 seconds, and flushes the last segment on Stop. A local queue keeps unacknowledged text while disconnected. The paired phone writes one Markdown file per session to its configured Inbox. To retry, open Brain on both devices and check the pending count in Watch settings. Keep the file in place and preserve its receipt comment until delivery finishes. The phone confirms a local write. iCloud Drive controls subsequent synchronization.
 

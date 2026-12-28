@@ -21,7 +21,7 @@ enum CaptureStatus {
     }
     static func publish(_ active: Bool) {
         if active {
-            let data = Data(String(Date.now.addingTimeInterval(900).timeIntervalSince1970).utf8)
+            let data = Data(String(Date.now.addingTimeInterval(75).timeIntervalSince1970).utf8)
             let values: [String: Any] = [kSecValueData as String: data,
                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
             if SecItemUpdate(item as CFDictionary, values as CFDictionary) == errSecItemNotFound {

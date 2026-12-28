@@ -31,6 +31,29 @@ struct BrainRecordingMark: View {
     }
 
     var body: some View {
+        #if os(watchOS)
+        // Keep the watch button in the SwiftUI view tree, including dimmed
+        // snapshots. Avoid the offscreen Canvas surface during capture.
+        let size = diameter
+        Circle()
+            .fill(Color.white)
+            .overlay {
+                if isRecording {
+                    let dot = size * (0.32 / 0.9)
+                    Circle().fill(Color.black).frame(width: dot, height: dot)
+                } else {
+                    let height = size * 0.5
+                    let width = height * BrainBrand.glyphAspectRatio
+                    let glyph = CGRect(x: 0, y: 0, width: width, height: height)
+                    Path(BrainBrand.glyphPath(in: glyph))
+                        .fill(Color.black)
+                        .frame(width: width, height: height)
+                        .scaleEffect(x: 1, y: -1)
+                }
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+        #else
         Canvas { context, size in
             // The shared artwork uses a circle inset to 90% of its canvas.
             let inset = (size.width - size.width / 0.9) / 2
@@ -46,6 +69,7 @@ struct BrainRecordingMark: View {
         .background { RecordingScreenProbe(diameter: $nativeDiameter).allowsHitTesting(false) }
         #endif
         .accessibilityHidden(true)
+        #endif
     }
 }
 
