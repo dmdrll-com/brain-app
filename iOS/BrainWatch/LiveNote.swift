@@ -3,12 +3,14 @@ import BrainCore
 import BrainMobileCore
 import SwiftUI
 import WatchConnectivity
+import os
 
 // Audio stays in bounded memory. The audio callback never runs the decoder.
 private final class LiveInput: @unchecked Sendable {
     let blocks = AsyncThrowingStream<[Float], Error>.makeStream(bufferingPolicy: .bufferingOldest(16))
     func accept(_ buffer: AVAudioPCMBuffer, _: AVAudioTime) {
-        guard let samples = buffer.floatChannelData?[0] else {
+        guard buffer.frameLength > 0 else { return }
+        guard buffer.format.channelCount > 0, let samples = buffer.floatChannelData?[0] else {
             blocks.continuation.finish(throwing: TinyError.decode)
             return
         }
@@ -17,12 +19,17 @@ private final class LiveInput: @unchecked Sendable {
         }
     }
 
-    @concurrent func recognize(rate: Double, language: String, update: @MainActor @Sendable (String, Bool) throws -> Void) async throws -> String {
-        guard let url = Bundle.main.url(forResource: "en-ru-uk", withExtension: "tzf"),
+    @concurrent static func loadModel() async throws -> sending TinyRecognizer {
+        guard let url = Bundle.main.url(forResource: "en-ru-uk", withExtension: "tzf") else { throw TinyError.missing }
+        return try TinyRecognizer(url: url, threads: 1)
+    }
+
+    @concurrent func recognize(model: sending TinyRecognizer, rate: Double, language: String,
+                               update: @MainActor @Sendable (String, Bool) throws -> Void) async throws -> String {
+        guard rate.isFinite, rate > 0,
               let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let target = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1),
-              let converter = AVAudioConverter(from: source, to: target) else { throw TinyError.missing }
-        let model = try TinyRecognizer(url: url, threads: 1)
+              let converter = AVAudioConverter(from: source, to: target) else { throw TinyError.decode }
         var frames = 0
         var stream = try TinyRecognizer.Stream(owner: model, language: language)
         var previous = ""
@@ -83,6 +90,18 @@ private final class LiveInput: @unchecked Sendable {
     private var retry: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
     private var ready = false
+    @Published private(set) var interrupted = ""
+    private var nextSample = ContinuousClock.now
+    private let checkpoint = "dictation.stage"
+
+    // Keep only a local status marker. No transcript, sound, or identifiers.
+    private func mark(_ stage: String) {
+        let headroom = os_proc_available_memory() / 1_048_576
+        let suffix = headroom > 0 ? " · \(headroom) MiB free" : ""
+        UserDefaults.standard.set(stage + suffix, forKey: checkpoint)
+        nextSample = .now + .seconds(3)
+    }
+
     @Published var pending = 0
     @Published var text = ""
     @Published var message = ""
@@ -93,6 +112,10 @@ private final class LiveInput: @unchecked Sendable {
     func activate() {
         guard !ready else { return }
         do {
+            if let stage = UserDefaults.standard.string(forKey: checkpoint) {
+                interrupted = "Last interruption · " + stage
+                UserDefaults.standard.removeObject(forKey: checkpoint)
+            }
             try queue.recover()
             CaptureStatus.publish(false)
             ready = true
@@ -190,18 +213,23 @@ private final class LiveInput: @unchecked Sendable {
         defer {
             stop()
             finishing = false
+            UserDefaults.standard.removeObject(forKey: checkpoint)
         }
         let audio = AVAudioSession.sharedInstance()
         let granted = await AVAudioApplication.requestRecordPermission()
         guard granted, active else { message = granted ? "" : "Microphone access needed"; return }
         do {
+            mark("Loading TinyASR")
+            let model = try await LiveInput.loadModel()
+            guard active else { message = ""; return }
+            mark("Starting microphone")
             try audio.setCategory(.record, mode: .default)
             try audio.setActive(true)
             defer { try? audio.setActive(false) }
             let engine = AVAudioEngine()
             let node = engine.inputNode
             let format = node.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { throw TinyError.decode }
+            guard format.sampleRate.isFinite, format.sampleRate > 0, format.channelCount > 0 else { throw TinyError.decode }
             let input = LiveInput()
             self.input = input
             self.engine = engine
@@ -214,8 +242,10 @@ private final class LiveInput: @unchecked Sendable {
                     CaptureStatus.publish(true)
                 }
             }
+            mark("Listening")
             message = "Listening…"
-            let result = try await input.recognize(rate: format.sampleRate, language: language) { value, seal in
+            let result = try await input.recognize(model: model, rate: format.sampleRate, language: language) { value, seal in
+                if ContinuousClock.now >= self.nextSample { self.mark("Recognizing") }
                 try self.persist(value, sealed: seal)
             }
             try persist(result.isEmpty ? current : result, sealed: true, final: true)
@@ -291,6 +321,7 @@ struct LiveNoteView: View {
                     }.pickerStyle(.navigationLink)
                     Text("TinyASR on Watch. Only text is saved.").font(.caption)
                     if !note.message.isEmpty { Text(note.message) }
+                    if !note.interrupted.isEmpty { Text(note.interrupted).font(.caption2) }
                     if note.pending > 0 { Button("Pending: \(note.pending) · Retry") { note.flush() } }
                 }
             }

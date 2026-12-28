@@ -33,9 +33,14 @@ git diff --exit-code HEAD -- src include Cargo.toml
 mkdir -p "$root/headers"
 cp include/{tinyasr,tinylid}.h "$root/headers/"
 echo 'module CTinyASR { header "tinyasr.h" header "tinylid.h" export * }' > "$root/headers/module.modulemap"
+bash "$root/../watch-source.sh"
 args=()
 export WATCHOS_DEPLOYMENT_TARGET=11.0 IPHONEOS_DEPLOYMENT_TARGET=18.0 MACOSX_DEPLOYMENT_TARGET=15.0
 for target in aarch64-apple-watchos-sim aarch64-apple-watchos aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim;do
+  case "$target" in
+    *-watchos*) cd "$root/watch" ;;
+    *) cd "$root/src" ;;
+  esac
   cargo build --target "$target" --release --features c-api -j 2
   archive="$PWD/target/$target/release/libtinyasr.a"
   if [[ "$target" == aarch64-apple-watchos ]]; then
