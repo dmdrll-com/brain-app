@@ -145,7 +145,7 @@ struct InboxView: View {
                                 }.fixedSize()
                                 if let id = item.brainID, hasRecording(id) { Button("Recording…") { openRecording(id) } }
                             }
-                            if let rawID = item.brainID {
+                            if let rawID = item.brainID, recordings.hasOriginalAudio(MeetingID(rawValue: rawID)) {
                                 let id = MeetingID(rawValue: rawID)
                                 Menu("Re-transcribe as Copy…") {
                                     ForEach(TranscriptionLanguage.allCases, id: \.self) { language in
@@ -186,8 +186,8 @@ struct InboxView: View {
                                 Text("\(Int(duration / 60)) min recorded").font(.callout).foregroundStyle(.secondary)
                             }
                             Text(recording.isActive
-                                 ? "Brain is transcribing the saved audio locally. The note will appear when processing finishes."
-                                 : "This recording has not produced a complete note. You can transcribe its saved audio again.")
+                                 ? "Brain is processing the transcript locally. The note will appear when processing finishes."
+                                 : "This recording has not produced a complete note. You can retry processing.")
                                 .font(.callout)
                             if let detail = recording.detail {
                                 Text(detail).font(.callout).foregroundStyle(.orange).textSelection(.enabled)

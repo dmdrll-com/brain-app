@@ -139,7 +139,7 @@ public final class MeetingWorkflowController: ObservableObject {
     public var reviewedRecordingID: MeetingID? { canDeleteReviewedRecording ? record?.id : nil }
     public var canDeleteReviewedRecording: Bool { (phase == .review || phase == .published || (phase == .failed && record?.endedAt != nil)) && record.map { !isProcessing($0.id) } == true }
     public var canShareReviewedNote: Bool { !isTerminating && isTranscriptsFolderReady && canDeleteReviewedRecording && !draftMarkdown.isEmpty }
-    public var canRetranscribe: Bool { isTranscriptsFolderReady && (phase == .review || (phase == .failed && record?.endedAt != nil)) && record.map { !isProcessing($0.id) } == true }
+    public var canRetranscribe: Bool { record?.audioEvidence.isEmpty == false && isTranscriptsFolderReady && (phase == .review || (phase == .failed && record?.endedAt != nil)) && record.map { !isProcessing($0.id) } == true }
 
     private let capture: any MeetingCaptureProviding
     private let permissionsReady: @MainActor () -> Bool
@@ -425,11 +425,11 @@ public final class MeetingWorkflowController: ObservableObject {
         }
         phase = .processing
         captureFinalized = false
-        status = "Finalizing local evidence…"
+        status = "Finishing transcript…"
 
         do {
             if wasRecording {
-                record.audioEvidence += try await capture.stop()
+                try await finishCapture(&record)
                 warnings += capture.stopWarnings
             }
             closeMeetGap(at: Date())
@@ -445,7 +445,7 @@ public final class MeetingWorkflowController: ObservableObject {
             captureFinalized = true
             if isTerminating {
                 try saveProcessingState("interrupted", packageURL: packageURL,
-                    error: "Brain quit before processing. Saved audio will be recovered after reopening.")
+                    error: "Brain quit before processing. Saved text can be recovered after reopening.")
                 return
             }
             if usesManagedMeetBridge {
@@ -459,7 +459,7 @@ public final class MeetingWorkflowController: ObservableObject {
                 record.endedAt = record.endedAt ?? Date()
                 captureFinalized = true
                 try? saveProcessingState("interrupted", packageURL: packageURL,
-                    error: "Audio finalization was interrupted. Some audio may be incomplete or lost.")
+                    error: "Transcript finalization was interrupted. Some text may be missing.")
             }
             mergeMeetTitle(into: &record)
             self.record = record
@@ -471,6 +471,10 @@ public final class MeetingWorkflowController: ObservableObject {
     }
 
     @Published public private(set) var copyMessage: String?
+
+    public func hasOriginalAudio(_ id: MeetingID) -> Bool {
+        (try? store.load(id).audioEvidence.isEmpty) == false
+    }
 
     public func retranscribeCopy(_ id: MeetingID, language: TranscriptionLanguage, model: SpeechModel = .selected) async {
         guard !isProcessing(id) else { return }
@@ -622,7 +626,7 @@ public final class MeetingWorkflowController: ObservableObject {
         isTerminating = true
         for id in processingMeetings.keys {
             try? saveProcessingState("interrupted", packageURL: store.packageURL(for: id),
-                error: "Brain quit during processing. Re-transcribe the saved recording to recover. Some unfinished work may be missing.")
+                error: "Brain quit during processing. Retry processing to recover. Some unfinished work may be missing.")
         }
         if (canStop || phase == .starting || (phase == .processing && !captureFinalized)), var record, let packageURL {
             record.endedAt = Date()
@@ -630,7 +634,7 @@ public final class MeetingWorkflowController: ObservableObject {
             self.record = record
             try? store.save(record, packageURL: packageURL)
             try? saveProcessingState("interrupted", packageURL: packageURL,
-                error: "Brain quit during capture. Unfinished audio may be incomplete or lost.")
+                error: "Brain quit during capture. The last words may be missing.")
             rememberDraft(record)
         }
     }
@@ -645,7 +649,7 @@ public final class MeetingWorkflowController: ObservableObject {
         }
         guard canStop, var record, let packageURL else { return }
         do {
-            if phase == .recording { record.audioEvidence += try await capture.stop() }
+            if phase == .recording { try await finishCapture(&record) }
             closeMeetGap(at: Date())
             record.endedAt = Date()
             record.captureContext = meetContext
@@ -653,10 +657,10 @@ public final class MeetingWorkflowController: ObservableObject {
             try store.save(record, packageURL: packageURL)
             try saveMeetContext()
             try saveProcessingState("interrupted", packageURL: packageURL,
-                error: "Brain quit before processing finished. Re-transcribe the saved audio to recover.")
+                error: "Brain quit before processing finished. Check the saved transcript.")
         } catch {
             try? saveProcessingState("interrupted", packageURL: packageURL,
-                error: "Audio finalization was interrupted. Some audio may be incomplete or lost.")
+                error: "Transcript finalization was interrupted. Some text may be missing.")
         }
     }
 
@@ -756,7 +760,7 @@ public final class MeetingWorkflowController: ObservableObject {
             guard let data = try? Data(contentsOf: package.appendingPathComponent("processing-state.json")),
                   let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let name = state["state"] as? String, ["queued", "processing", "interrupted"].contains(name),
-                  let saved = try? store.load(draft.id), !saved.audioEvidence.isEmpty else { continue }
+                  let saved = try? store.load(draft.id), (!saved.audioEvidence.isEmpty || !saved.transcript.isEmpty) else { continue }
             let language = (state["language"] as? String).flatMap(TranscriptionLanguage.init(rawValue:)) ?? .automatic
             _ = enqueueProcessing(record: saved, packageURL: package, language: language,
                 meeting: ProcessingMeeting(profile: nil, code: nil, title: saved.captureContext?.title))
@@ -829,6 +833,14 @@ public final class MeetingWorkflowController: ObservableObject {
         return task
     }
 
+    private func finishCapture(_ record: inout MeetingRecord) async throws {
+        record.audioEvidence += try await capture.stop()
+        if let text = capture.liveTranscript {
+            record.transcript += text
+            record.recognitionModel = SpeechModel.selected.title
+        }
+    }
+
     private func deriveAndPrepareReview(
         record: inout MeetingRecord,
         packageURL: URL,
@@ -842,14 +854,20 @@ public final class MeetingWorkflowController: ObservableObject {
                 ? "Detecting language and transcribing locally…"
                 : "Re-transcribing locally in \(language.displayName)…"
         }
-        let transcriber: any TranscriptionProvider
-        if let transcriptionProvider { transcriber = transcriptionProvider }
-        else { transcriber = try Self.makeTranscriber(language: language.rawValue) }
-        let started = Date()
-        let chosen = SpeechModel.selected
-        record.transcript = try await transcriber.transcribe(record: record, packageURL: packageURL)
-        record.recognitionModel = chosen.title
-        record.recognitionDuration = Date().timeIntervalSince(started)
+        if record.audioEvidence.isEmpty && (capture.liveTranscript != nil || !record.transcript.isEmpty) {
+            guard !record.transcript.isEmpty else {
+                throw LocalMeetingCaptureError.noCaptureChannel("No transcript was produced.")
+            }
+        } else {
+            let transcriber: any TranscriptionProvider
+            if let transcriptionProvider { transcriber = transcriptionProvider }
+            else { transcriber = try Self.makeTranscriber(language: language.rawValue) }
+            let started = Date()
+            let chosen = SpeechModel.selected
+            record.transcript = try await transcriber.transcribe(record: record, packageURL: packageURL)
+            record.recognitionModel = chosen.title
+            record.recognitionDuration = Date().timeIntervalSince(started)
+        }
         mergeMeetTitle(into: &record)
         try saveMeetContext(record, packageURL: packageURL)
         try store.save(record, packageURL: packageURL)
@@ -1615,7 +1633,7 @@ extension MeetingWorkflowController {
         let offset = max(0, Date().timeIntervalSince(record.startedAt))
         meetContext?.gaps.append(MeetCaptureGap(start: offset, end: nil, reason: reason))
         do {
-            record.audioEvidence += try await capture.stop()
+            try await finishCapture(&record)
             warnings += capture.stopWarnings
             meetContext?.captureWarnings = warnings
             record.captureContext = meetContext
@@ -1660,7 +1678,7 @@ extension MeetingWorkflowController {
             if !isTerminating && !automaticProofReady() { await pauseAutomaticCapture(reason: "Joined proof lost during resume") }
         } catch {
             // A successful capture start followed by a save failure must not leave audio running.
-            if let evidence = try? await capture.stop() { record.audioEvidence += evidence }
+            try? await finishCapture(&record)
             self.record = record
             try? store.save(record, packageURL: packageURL)
             meetLifecycle.suppress()

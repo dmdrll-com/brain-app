@@ -53,20 +53,7 @@ final class PhoneWatchBridge: NSObject, WCSessionDelegate, @unchecked Sendable {
         session.activate()
     }
 
-    func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        guard let data = file.metadata?["recording"] as? Data,
-              let record = try? JSONDecoder().decode(RecordingManifest.self, from: data),
-              record.duration.isFinite, record.duration >= 0 else { return }
-        let archived = RecordingArchive(root: incoming.root.deletingLastPathComponent()
-            .appendingPathComponent("Recordings", isDirectory: true))
-        do {
-            if (try? archived.load(record.id)) == nil ||
-                !FileManager.default.fileExists(atPath: archived.audio(for: record.id).path) {
-                try incoming.stageWatchRecording(record, copyingAudioFrom: file.fileURL)
-            }
-            onAudioRecording?(record, incoming.audio(for: record.id))
-        } catch { /* No ack: the Watch retains its original and can retry. */ }
-    }
+    // Only text updates from Watch are accepted. Do not stage legacy audio transfers.
 
 }
 

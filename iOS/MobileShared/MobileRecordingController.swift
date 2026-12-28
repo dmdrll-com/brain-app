@@ -11,7 +11,7 @@ import WatchKit
 #endif
 
 @MainActor
-final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecorderDelegate {
+final class MobileRecordingController: NSObject, ObservableObject {
     static let shared = MobileRecordingController()
     nonisolated static let pendingToggleKey = "brain.recording.pending-toggles"
     @Published private(set) var isRecording = false
@@ -22,7 +22,7 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
     @Published var errorMessage: String?
     var onRecordingReady: ((RecordingManifest, URL) -> Void)?
     let archive: RecordingArchive
-    private var recorder: AVAudioRecorder?
+    private var finishing = false
     private var current: RecordingManifest?
     private var startID: UUID?
     private var observers: [NSObjectProtocol] = []
@@ -70,7 +70,7 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
     var liveBusy = false
 
     private func start() {
-        guard !liveBusy else { return }
+        guard !liveBusy, !finishing else { return }
         guard !isRecording, !isStarting else { return }
         #if os(iOS)
         MobileCrashReportCollector.record(.recordRequested)
@@ -98,22 +98,11 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.record, mode: .default)
                 try session.setActive(true)
-                let record = RecordingManifest()
-                try archive.save(record) // journal the capture before opening the microphone
-                let audio = try AVAudioRecorder(url: archive.audio(for: record.id), settings: [
-                    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
-                    AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                    AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
-                ])
-                audio.delegate = self
-                guard audio.prepareToRecord(), audio.record() else { throw CocoaError(.fileWriteUnknown) }
-                recorder = audio; current = record
+                try LivePreview.shared.start(url: SpeechModel.selected.url(), microphone: true)
+                current = RecordingManifest()
                 recordingStartedAt = .now
                 isRecording = true; status = "Recording"
                 #if os(iOS)
-                if let url = try? SpeechModel.selected.url() {
-                    LivePreview.shared.start(url: url, microphone: true)
-                }
                 MobileCrashReportCollector.record(.recordingStarted)
                 #endif
                 #if os(watchOS)
@@ -122,7 +111,7 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
                 reload()
             } catch {
                 try? AVAudioSession.sharedInstance().setActive(false)
-                fail("Recording could not start. Check microphone and available storage.")
+                fail("Could not start dictation. Check the microphone and speech model.")
             }
         }
     }
@@ -131,34 +120,40 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
         startID = nil; isStarting = false
         guard var record = current else { return }
         #if os(iOS)
-        LivePreview.shared.stop()
         MobileCrashReportCollector.record(.recordingStopped)
         #endif
-        record.duration = recorder?.currentTime ?? 0
+        record.duration = max(0, Date().timeIntervalSince(record.startedAt))
         current = nil; recordingStartedAt = nil; isRecording = false
-        recorder?.stop(); recorder = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        record.state = interrupted ? .interrupted : .pending
-        do {
-            try archive.save(record); reload(); status = interrupted ? "Interrupted — audio saved" : "Audio saved"
-            #if os(watchOS)
-            WKInterfaceDevice.current().play(.stop)
-            onRecordingReady?(record, archive.audio(for: record.id))
-            #else
-            process(record.id)
-            #endif
-        } catch { fail("Audio is retained, but its recording journal could not be saved.") }
-    }
-
-    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
-        let url = recorder.url
-        Task { @MainActor in if self.recorder?.url == url { self.stop(interrupted: true) } }
-    }
-    nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
-        let url = recorder.url
+        finishing = true
+        status = "Finishing transcript…"
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Finish transcript")
         Task { @MainActor in
-            guard self.recorder?.url == url else { return }
-            self.stop(interrupted: true); self.fail("Recording interrupted. Retained audio can be retried.")
+            defer {
+                finishing = false
+                if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+            }
+            let result = await LivePreview.shared.stop()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            let text = result.segments.map(\.text).joined(separator: " ")
+            guard !text.isEmpty else {
+                status = "Ready"
+                if result.incomplete { fail("Transcription was interrupted. Audio was not saved.") }
+                return
+            }
+            record.transcript = text
+            record.recognitionModel = SpeechModel.selected.title
+            record.kind = RecordingManifest.filingKind(text: text, duration: record.duration)
+            record.state = .complete
+            do {
+                try archive.save(record)
+                reload()
+                process(record.id)
+                if result.incomplete || interrupted {
+                    errorMessage = "Dictation was interrupted. The transcript may be incomplete."
+                }
+            } catch {
+                fail("Could not save the transcript. Copy it now.\n" + text)
+            }
         }
     }
 
@@ -299,7 +294,7 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
                     record.exported = true; try archive.save(record)
                 }
                 if !isRecording {
-                    status = record.transcript?.isEmpty == false ? "Transcript saved" : "Audio saved"
+                    status = "Transcript saved"
                 }
             } catch {
                 if record.state != .complete { record.state = error is CancellationError ? .pending : .failed }

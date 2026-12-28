@@ -55,12 +55,44 @@ func preview() async throws {
             feed.accept(buffer)
         }
         feed.pipe.continuation.finish()
-        try await feed.run(url: url) { value in lines.continuation.yield(value) }
+        let final = await feed.run(url: url) { value in lines.continuation.yield(value) }
+        #expect(!final.incomplete)
+        #expect(final.segments.count == 1)
+        #expect(final.segments.first?.text.lowercased().contains("пятниц") == true)
         lines.continuation.finish()
         var results = [String]()
         for await line in lines.stream { results.append(line) }
         #expect(results.count > 1)
         #expect(results.contains { $0.lowercased().contains("сегодня") })
     }
+}
+#endif
+
+#if os(macOS) || os(iOS)
+@Test("Long dictation keeps completed segments and the last partial buffer",
+      .enabled(if: ProcessInfo.processInfo.environment["BRAIN_SPEECH_PCM"] != nil))
+func continuousDictation() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["BRAIN_SPEECH_PCM"])
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent(".tinyasr/models/en-ru-uk.tzf")
+    let samples = try Data(contentsOf: URL(fileURLWithPath: path)).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+    let feed = PreviewFeed()
+    for _ in 0..<7 {
+        for start in stride(from: 0, to: samples.count, by: 2048) {
+            let n = min(2048, samples.count - start)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)))
+            buffer.frameLength = AVAudioFrameCount(n)
+            for i in 0..<n { buffer.floatChannelData![0][i] = samples[start + i] }
+            feed.accept(buffer)
+        }
+    }
+    feed.finish()
+    let result = await feed.run(url: url, system: true) { _ in }
+    #expect(!result.incomplete)
+    #expect(result.segments.count >= 2)
+    #expect(result.segments.allSatisfy { $0.system && !$0.text.isEmpty })
+    #expect(result.segments.last?.text.lowercased().contains("пятниц") == true)
 }
 #endif

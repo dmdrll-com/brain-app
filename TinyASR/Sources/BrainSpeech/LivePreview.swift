@@ -2,33 +2,76 @@
 @preconcurrency import AVFoundation
 import Combine
 
-/// Lossy display only. Never feeds the recording archive or Markdown exporter.
+public struct LiveSegment: Sendable {
+    public let system: Bool
+    public let start: Double
+    public let end: Double
+    public let text: String
+}
+
+public struct LiveResult: Sendable {
+    public var segments: [LiveSegment] = []
+    public var incomplete = false
+}
+
+/// A bounded queue per source. Only finalized text survives a session.
 public final class PreviewFeed: Sendable {
     struct Block: Sendable {
         let samples: [Float]
         let rate: Double
     }
-    let pipe = AsyncStream<Block>.makeStream(bufferingPolicy: .bufferingNewest(64))
+    let pipe = AsyncStream<Block>.makeStream(bufferingPolicy: .bufferingOldest(512))
+    private let lock = NSLock()
+    private nonisolated(unsafe) var lost = false
     public init() {}
+    func finish() { pipe.continuation.finish() }
+    private func markLost() { lock.withLock { lost = true } }
 
     public func accept(_ buffer: AVAudioPCMBuffer, _: AVAudioTime? = nil) {
-        guard let channels = buffer.floatChannelData, buffer.frameLength > 0,
-              buffer.format.channelCount > 0, !buffer.format.isInterleaved else { return }
+        guard buffer.frameLength > 0 else { return }
+        guard let channels = buffer.floatChannelData, buffer.format.channelCount > 0 else { markLost(); return }
         let count = Int(buffer.frameLength)
-        var samples = Array(UnsafeBufferPointer(start: channels[0], count: count))
+        let stride = buffer.stride
+        var samples = (0..<count).map { channels[0][$0 * stride] }
         if buffer.format.channelCount == 2 {
-            for i in samples.indices { samples[i] = (samples[i] + channels[1][i]) * 0.5 }
+            for i in samples.indices { samples[i] = (samples[i] + channels[1][i * stride]) * 0.5 }
         }
-        pipe.continuation.yield(Block(samples: samples, rate: buffer.format.sampleRate))
+        if case .dropped = pipe.continuation.yield(Block(samples: samples, rate: buffer.format.sampleRate)) {
+            markLost()
+        }
     }
 
-    func run(url: URL, update: @Sendable (String) async -> Void) async throws {
+    func run(url: URL, system: Bool = false, update: @Sendable (String) async -> Void) async -> LiveResult {
+        var result = LiveResult()
         var decoder: PreviewDecoder?
-        for await block in pipe.stream {
-            if Task.isCancelled { return }
-            if decoder?.rate != block.rate { decoder = try PreviewDecoder(url: url, rate: block.rate) }
-            if let line = try decoder?.consume(block.samples) { await update(line) }
+        var time = 0.0, start = 0.0
+        func commit(_ text: String) {
+            if !text.isEmpty {
+                result.segments.append(LiveSegment(system: system, start: start, end: time, text: text))
+            }
+            start = time
         }
+        do {
+            for await block in pipe.stream {
+                if decoder?.rate != block.rate {
+                    if let decoder { commit(try decoder.finish()) }
+                    decoder = try PreviewDecoder(url: url, rate: block.rate)
+                }
+                time += Double(block.samples.count) / block.rate
+                if let line = try decoder?.consume(block.samples) { await update(line) }
+                if let final = decoder?.completed {
+                    commit(final)
+                    decoder?.completed = nil
+                }
+            }
+            if let decoder { commit(try decoder.finish()) }
+        } catch {
+            if let partial = decoder?.previous { commit(partial) }
+            result.incomplete = true
+            finish()
+        }
+        if lock.withLock({ lost }) { result.incomplete = true }
+        return result
     }
 }
 
@@ -39,7 +82,23 @@ private final class PreviewDecoder {
     private var pending = [Float]()
     private var stream: TinyRecognizer.Stream?
     private var frames = 0
-    private var previous = ""
+    var previous = ""
+    var completed: String?
+
+    func finish() throws -> String {
+        if stream == nil && !pending.isEmpty {
+            if pending.count < 32000 { pending += Array(repeating: 0, count: 32000 - pending.count) }
+            guard let language = try pending.withUnsafeBufferPointer({ try model.detect($0) }) else { return "" }
+            stream = try TinyRecognizer.Stream(owner: model, language: language)
+        }
+        guard let stream else { return "" }
+        if !pending.isEmpty {
+            let tail = try pending.withUnsafeBufferPointer { try stream.push($0) }
+            if !tail.isEmpty { previous = tail }
+        }
+        let final = try stream.finish()
+        return final.isEmpty ? previous : final
+    }
 
     init(url: URL, rate: Double) throws {
         self.rate = rate
@@ -90,6 +149,7 @@ private final class PreviewDecoder {
         if frames >= 480000 || (frames >= 240000 && pcm.allSatisfy({ abs($0) < 0.008 })) {
             let final = try stream.finish()
             if !final.isEmpty { text = final }
+            completed = text.isEmpty ? previous : text
             self.stream = nil
             frames = 0
             previous = ""
@@ -106,47 +166,57 @@ private final class PreviewDecoder {
     @Published public private(set) var text = ""
     @Published public private(set) var active = false
     private var engine: AVAudioEngine?
-    private var tasks: [Task<Void, Never>] = []
+    private var sources: [(PreviewFeed, Task<LiveResult, Never>)] = []
     private var generation = UUID()
+    public var micRunning: Bool { engine?.isRunning == true }
 
-    public func start(url: URL, microphone: Bool, system: PreviewFeed? = nil) {
-        stop()
-        active = true
-        if let system { listen(system, url: url) }
-        guard microphone else { return }
-        let engine = AVAudioEngine()
-        let node = engine.inputNode
-        let format = node.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else { return }
-        let feed = PreviewFeed()
-        node.installTap(onBus: 0, bufferSize: 2048, format: nil, block: feed.accept)
-        do {
-            try engine.start()
+    public func start(url: URL, microphone: Bool, system: PreviewFeed? = nil) throws {
+        guard !active else { throw TinyError.decode }
+        if microphone {
+            let engine = AVAudioEngine()
+            let node = engine.inputNode
+            let format = node.outputFormat(forBus: 0)
+            guard format.channelCount > 0, format.sampleRate > 0 else { throw TinyError.decode }
+            let feed = PreviewFeed()
+            node.installTap(onBus: 0, bufferSize: 2048, format: nil, block: feed.accept)
+            do { try engine.start() }
+            catch { node.removeTap(onBus: 0); throw error }
             self.engine = engine
-            listen(feed, url: url)
-        } catch { node.removeTap(onBus: 0) }
+            listen(feed, url: url, system: false)
+        }
+        if let system { listen(system, url: url, system: true) }
+        active = true
     }
 
-    private func listen(_ feed: PreviewFeed, url: URL) {
+    private func listen(_ feed: PreviewFeed, url: URL, system: Bool) {
         let token = generation
-        tasks.append(Task.detached(priority: .utility) {
-            try? await feed.run(url: url) { value in
+        sources.append((feed, Task.detached(priority: .userInitiated) {
+            await feed.run(url: url, system: system) { value in
                 await MainActor.run {
                     if LivePreview.shared.generation == token { LivePreview.shared.text = value }
                 }
             }
-        })
+        }))
     }
 
-    public func stop() {
+    public func stop() async -> LiveResult {
         generation = UUID()
         engine?.stop()
         engine?.inputNode.removeTap(onBus: 0)
         engine = nil
-        tasks.forEach { $0.cancel() }
-        tasks.removeAll()
+        let pending = sources
+        sources.removeAll()
         active = false
         text = ""
+        for (feed, _) in pending { feed.finish() }
+        var result = LiveResult()
+        for (_, task) in pending {
+            let output = await task.value
+            result.segments += output.segments
+            if output.incomplete { result.incomplete = true }
+        }
+        result.segments.sort { $0.start < $1.start }
+        return result
     }
 }
 #endif

@@ -220,3 +220,41 @@ func localTinyPipeline() async throws {
     let transcript = try await provider.transcribe(record: record, packageURL: root)
     #expect(transcript.contains { $0.text.lowercased().contains("пятниц") && $0.startTime >= 2 })
 }
+
+@MainActor
+private final class TextOnlyCapture: MeetingCaptureProviding {
+    var hasCaptureFailure: Bool { false }
+    var liveTranscript: [TranscriptSegment]? {
+        [TranscriptSegment(id: UUID(), channel: .microphone, startTime: 0, endTime: 1,
+                           text: "We agreed to meet on Friday.", confidence: nil, isFinal: true)]
+    }
+
+    func start(packageURL: URL, offset: TimeInterval, automatic: Bool) async throws -> MeetingCaptureStart {
+        MeetingCaptureStart(channels: [.microphone], warnings: [])
+    }
+    func stop() async throws -> [AudioEvidence] { [] }
+}
+
+@MainActor
+@Test("Stop exports the streamed transcript twice without audio files or a second decoder")
+func textOnlyMeeting() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let inbox = root.appendingPathComponent("Inbox")
+    try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+    let controller = MeetingWorkflowController(applicationSupportRoot: root, transcriptsFolderURL: inbox,
+        useDefaultVaultRoot: false, capture: TextOnlyCapture(), monitorMeet: false)
+    for n in 1...2 {
+        await controller.start(title: "Test \(n)")
+        #expect(controller.canStop)
+        await controller.stopAndProcess()
+        #expect(!controller.canRetranscribe)
+        let notes = try FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "md" }
+        #expect(notes.count == n)
+        for note in notes { #expect(try String(contentsOf: note, encoding: .utf8).contains("Friday")) }
+        controller.reset()
+    }
+    let files = try FileManager.default.subpathsOfDirectory(atPath: root.path)
+    #expect(!files.contains { ["caf", "wav", "m4a", "aiff"].contains(URL(fileURLWithPath: $0).pathExtension) })
+}

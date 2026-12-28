@@ -238,7 +238,7 @@ private struct RecordingSettingsView: View {
                     }
                         .disabled(connecting || recording.isRecording || recording.isStarting || recording.hasPendingProcessing)
                         .accessibilityIdentifier("brain.obsidian.vault")
-                    Text("Choose any folder in Files. Brain saves Markdown there. Audio stays in Brain.")
+                    Text("Choose any folder in Files. Brain saves Markdown there. New dictations save text only.")
                         .font(.footnote)
                 }.id(refreshID)
                 TranscriptionModelSection(busy: recording.isRecording || recording.isStarting || recording.hasPendingProcessing)
@@ -275,10 +275,12 @@ private struct RecordingSettingsView: View {
                                     }
                                     if record.state == .complete {
                                         if let model = record.recognitionModel { Text(model).font(.caption) }
-                                        Button("Re-transcribe as Copy") { recording.retranscribeCopy(record.id, using: .tiny) }
-                                            .buttonStyle(.borderedProminent)
-                                            .disabled(recording.copyInProgress != nil || recording.isRecording)
-                                        if let result = recording.copyResult[record.id] { Text(result).font(.caption) }
+                                        if FileManager.default.fileExists(atPath: recording.archive.audio(for: record.id).path) {
+                                            Button("Re-transcribe as Copy") { recording.retranscribeCopy(record.id, using: .tiny) }
+                                                .buttonStyle(.borderedProminent)
+                                                .disabled(recording.copyInProgress != nil || recording.isRecording)
+                                            if let result = recording.copyResult[record.id] { Text(result).font(.caption) }
+                                        }
                                     }
                                     if let seconds = record.transcriptionSeconds {
                                         Text("Transcription: \(seconds, specifier: "%.1f") s")
@@ -288,7 +290,11 @@ private struct RecordingSettingsView: View {
                             }
                                 .navigationTitle(record.kind == .meeting ? "Meeting" : "Note")
                                 .toolbar {
-                                    ShareLink(item: recording.archive.audio(for: record.id)) { Image(systemName: "square.and.arrow.up") }
+                                    if FileManager.default.fileExists(atPath: recording.archive.audio(for: record.id).path) {
+                                        ShareLink(item: recording.archive.audio(for: record.id)) { Image(systemName: "square.and.arrow.up") }
+                                    } else if let text = record.transcript {
+                                        ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
+                                    }
                                 }
                                 .safeAreaInset(edge: .bottom) {
                                     if [.pending, .interrupted, .failed].contains(record.state) ||

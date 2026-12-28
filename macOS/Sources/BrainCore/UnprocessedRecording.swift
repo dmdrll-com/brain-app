@@ -42,11 +42,11 @@ public struct UnprocessedRecording: Identifiable, Equatable, Sendable {
             guard state?.state != "completed",
                   active || record.transcript.isEmpty || ["queued", "processing", "interrupted", "failed"].contains(state?.state ?? "") else { return nil }
 
-            let audioReady = record.endedAt != nil && audioIsAvailable(record: record, packageURL: folder)
+            let sourceReady = record.endedAt != nil && (record.audioEvidence.isEmpty ? !record.transcript.isEmpty : audioIsAvailable(record: record, packageURL: folder))
             let supportedState = (state?.version ?? 1) <= 1
             let status: Status
             if active { status = state?.state == "queued" ? .queued : .processing }
-            else if !audioReady || !supportedState { status = .unavailable }
+            else if !sourceReady || !supportedState { status = .unavailable }
             else {
                 switch state?.state {
                 case "queued": status = .queued
@@ -57,13 +57,13 @@ public struct UnprocessedRecording: Identifiable, Equatable, Sendable {
             }
             let detail: String?
             if !supportedState { detail = "This processing state requires a newer Brain version." }
-            else if !audioReady { detail = "The recording has no complete, available audio to transcribe." }
+            else if !sourceReady { detail = "The recording has no complete, available audio to transcribe." }
             else { detail = state?.error }
             return Self(id: record.id, packageURL: folder, title: record.title,
                         startedAt: record.startedAt,
                         duration: record.endedAt.map { max(0, $0.timeIntervalSince(record.startedAt)) },
                         status: status, detail: detail, isActive: active,
-                        canRetry: audioReady && supportedState && !active)
+                        canRetry: sourceReady && supportedState && !active)
         }.sorted {
             $0.startedAt == $1.startedAt ? $0.id.description < $1.id.description : $0.startedAt > $1.startedAt
         }

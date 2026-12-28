@@ -535,7 +535,7 @@ private struct MeetingReviewView: View {
                 if let deleteTarget, meeting.deleteReviewedRecording(expectedID: deleteTarget) { close() }
             }
         } message: {
-            Text("The Markdown file is removed from your transcripts folder. A recovery copy and the audio are kept in Recently Deleted.")
+            Text("The Markdown file is removed from your transcripts folder. A recovery copy is kept in Recently Deleted.")
         }
     }
 
@@ -886,7 +886,7 @@ private struct BrainSettingsView: View {
         guard !meeting.hasPendingWork, !inbox.isMoving else { return }
         let alert = NSAlert()
         alert.messageText = "Copy previous notes to Inbox?"
-        alert.informativeText = "Markdown and text notes from Brain’s previous folders will be copied to the selected Inbox. Originals are kept. Existing filenames are skipped. Audio stays on this Mac."
+        alert.informativeText = "Markdown and text notes from Brain’s previous folders will be copied to the selected Inbox. Originals are kept. Existing filenames are skipped. Existing audio stays on this Mac."
         alert.addButton(withTitle: "Copy Notes")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn, !meeting.hasPendingWork, !inbox.isMoving else { return }

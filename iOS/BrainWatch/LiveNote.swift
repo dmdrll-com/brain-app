@@ -107,10 +107,36 @@ private final class LiveInput: @unchecked Sendable {
     private var ended: Int?
     private var failed = false
     private var grantedSession = false
+    private var initialCharge: Int?
+    private var lastCharge: Int?
+    private var nextBatteryRead = ContinuousClock.now
+    private var wasMonitoring = false
+
+    private func sampleBattery() {
+        let device = WKInterfaceDevice.current()
+        let charge = device.batteryLevel
+        guard charge >= 0, charge <= 1, device.batteryState == .unplugged else {
+            initialCharge = nil
+            lastCharge = nil
+            return
+        }
+        lastCharge = Int((charge * 100).rounded())
+    }
 
     private func saveReport(_ reason: String) {
         let elapsed = ended ?? Int(began.duration(to: .now).components.seconds)
         report = "Audio \(meter.time) · Elapsed \(elapsed)s\nRestarts \(restarts)\n\(reason)"
+        if ended != nil || ContinuousClock.now >= nextBatteryRead {
+            sampleBattery()
+            nextBatteryRead = .now + .seconds(60)
+        }
+        if let start = initialCharge, let end = lastCharge {
+            report += "\nBattery \(start)% → \(end)%"
+            if elapsed >= 1800, start - end >= 5, meter.seconds >= Double(elapsed) * 0.98 {
+                let drain = Double(start - end) * 3600 / Double(elapsed)
+                report += String(format: "\n~%.1f%% per hour", drain)
+            }
+        }
         UserDefaults.standard.set(report, forKey: "capture.report")
     }
 
@@ -329,6 +355,12 @@ private final class LiveInput: @unchecked Sendable {
         let granted = await AVAudioApplication.requestRecordPermission()
         guard granted, active else { message = granted ? "" : "Microphone access needed"; return }
         do {
+            let device = WKInterfaceDevice.current()
+            wasMonitoring = device.isBatteryMonitoringEnabled
+            device.isBatteryMonitoringEnabled = true
+            sampleBattery()
+            initialCharge = lastCharge
+            nextBatteryRead = .now + .seconds(60)
             grantedSession = true
             began = .now
             nextReport = began + .seconds(5)
@@ -381,6 +413,7 @@ private final class LiveInput: @unchecked Sendable {
         if grantedSession {
             ended = Int(began.duration(to: .now).components.seconds)
             saveReport(stoppedReason ?? "Stopped manually")
+            WKInterfaceDevice.current().isBatteryMonitoringEnabled = wasMonitoring
             grantedSession = false
         }
         engine = nil
