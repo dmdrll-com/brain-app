@@ -4,7 +4,7 @@
 import CoreGraphics
 
 public enum BrainBrand {
-    public static let marketingTitle = "Brain: Meetings Transcription"
+    public static let marketingTitle = "Brain with TinyASR"
     public static let displayName = "Brain"
     public static let glyphAspectRatio: CGFloat = 0.847251773
 

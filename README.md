@@ -1,8 +1,8 @@
-# Brain with TinyASR
+# Brain
 
 Record a meeting or a voice note and save the transcript as Markdown. Speech recognition runs on your device. Choose a local folder or use the same iCloud Drive folder on your Mac and iPhone. Apple Watch transcribes locally and transfers only text to the paired iPhone.
 
-[App Store](https://apps.apple.com/app/id6829224558) · [Privacy](https://brain.dmdrll.com/privacy)
+[Brain with TinyASR on the App Store](https://apps.apple.com/app/id6829224558) · [Privacy](https://brain.dmdrll.com/privacy)
 
 ## Source layout
 
@@ -10,8 +10,8 @@ Both apps live on `main`. Each directory is an independent Swift package and Xco
 
 | Directory | Source baseline | Xcode scheme | Minimum OS |
 | --- | --- | --- | --- |
-| [macOS](macOS) | 0.5.37 (66) | BrainMac | macOS 15, Apple silicon |
-| [iOS](iOS) | 1.0.1 (67) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
+| [macOS](macOS) | 0.5.37 (68) | BrainMac | macOS 15, Apple silicon |
+| [iOS](iOS) | 1.0.1 (69) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
 
 These are development projects with example bundle identifiers and automatic signing. No distribution profiles or signing keys are required for simulator builds.
 

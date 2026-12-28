@@ -51,7 +51,7 @@ struct BrainQuickCaptureWidget: Widget {
         StaticConfiguration(kind: kind, provider: BrainTimelineProvider()) { entry in
             BrainWidgetView(listening: entry.listening)
         }
-        .configurationDisplayName("Brain capture")
+        .configurationDisplayName("Brain")
         .description("Start or stop an explicit local recording without showing note content.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }

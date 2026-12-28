@@ -1,4 +1,4 @@
-Brain with TinyASR includes TinyASR (TelegramMessenger, dkaraush), the en-ru-uk INT4 model and tinylid. Brain and TinyASR are offered under GPL-3.0-or-later, without warranty. See LICENSE.
+Brain includes TinyASR (TelegramMessenger, dkaraush), the en-ru-uk INT4 model and tinylid. Brain and TinyASR are offered under GPL-3.0-or-later, without warranty. See LICENSE.
 Corresponding source and build scripts: https://github.com/dmdrll-com/brain
 TinyASR: https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b
 Models and checkpoints: https://huggingface.co/TelegramMessenger/TinyASR
