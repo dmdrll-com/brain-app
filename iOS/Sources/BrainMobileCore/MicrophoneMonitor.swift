@@ -76,3 +76,60 @@ public struct CaptureLaunch: Sendable {
         return timestamp.duration(to: now) < .seconds(10)
     }
 }
+
+/// Low-cost speech activity estimate for mono 16 kHz samples.
+/// Keep a short pre-roll only in RAM. Never gate the microphone heartbeat.
+public struct AllDayGate {
+    private var noise: Float = 0.001
+    private var onset = 0
+    private var remaining = 0
+    private var history = [Float](repeating: 0, count: 16000)
+    private var cursor = 0
+    private var retained = 0
+    public init() {}
+
+    public mutating func process(_ samples: UnsafeBufferPointer<Float>) -> (pcm: [Float], close: Bool) {
+        guard !samples.isEmpty else { return ([], false) }
+        var triggered = false
+        for start in stride(from: 0, to: samples.count, by: 320) {
+            let frame = samples[start..<min(start + 320, samples.count)]
+            // Remove DC and reject very low frequency rumble and broadband hiss.
+            var sum: Float = 0, power: Float = 0, difference: Float = 0
+            var last = frame.first ?? 0
+            for x in frame {
+                sum += x
+                power += x * x
+                difference += (x - last) * (x - last)
+                last = x
+            }
+            let n = Float(frame.count)
+            let energy = max(0, power - sum * sum / n)
+            let rms = (energy / n).squareRoot()
+            let voice = rms > max(0.0016, noise * 2.6) && difference > energy * 0.001 && difference < energy * 1.65
+            if remaining == 0 {
+                noise += (min(rms, 0.02) - noise) * (rms < noise ? 0.08 : 0.005)
+            }
+            onset = voice ? min(640, onset + frame.count) : max(0, onset - frame.count)
+            if onset >= 480 { triggered = true }
+        }
+        if !triggered && remaining == 0 {
+            for sample in samples {
+                history[cursor] = sample
+                cursor = (cursor + 1) % history.count
+            }
+            retained = min(history.count, retained + samples.count)
+            return ([], false)
+        }
+        var pcm = [Float]()
+        pcm.reserveCapacity(retained + samples.count)
+        if retained > 0 {
+            if retained == history.count { pcm += history[cursor...] }
+            pcm += history[..<cursor]
+            retained = 0
+            cursor = 0
+        }
+        pcm += samples
+        remaining = triggered ? 24000 : max(0, remaining - samples.count)
+        return (pcm, remaining == 0)
+    }
+}

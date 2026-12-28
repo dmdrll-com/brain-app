@@ -10,6 +10,7 @@ import WatchKit
 
 // Audio stays in bounded memory. The audio callback never runs the decoder.
 private final class LiveInput: @unchecked Sendable {
+    let decoded = Atomic<UInt32>(0)
     let captured = Atomic<UInt32>(0)
     let buffers = Atomic<UInt32>(0)
     // Allow a bounded startup backlog while the model loads after activating the mic.
@@ -32,14 +33,15 @@ private final class LiveInput: @unchecked Sendable {
         return try TinyRecognizer(url: url, threads: 1)
     }
 
-    @concurrent func recognize(model: sending TinyRecognizer, rate: Double, language: String,
+    @concurrent func recognize(model: sending TinyRecognizer, rate: Double, language: String, allDay: Bool,
                                update: @MainActor @Sendable (String, Bool) throws -> Void) async throws -> String {
         guard rate.isFinite, rate > 0,
               let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let target = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1),
               let converter = AVAudioConverter(from: source, to: target) else { throw TinyError.decode }
         var frames = 0
-        var stream = try TinyRecognizer.Stream(owner: model, language: language)
+        var stream: TinyRecognizer.Stream?
+        var gate = AllDayGate()
         var previous = ""
         for try await block in blocks.stream {
             guard !block.isEmpty else { continue }
@@ -54,26 +56,29 @@ private final class LiveInput: @unchecked Sendable {
             let status = converter.convert(to: output, error: &error, withInputFrom: supply.next)
             guard status != .error else { throw TinyError.decode }
             if output.frameLength == 0 { continue }
-            let text = try stream.push(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
-            frames += Int(output.frameLength)
-            // Prefer a pause after 15 s. Bound the live decoder even in continuous speech.
-            let quiet = frames >= 240000 && UnsafeBufferPointer(start: output.floatChannelData![0],
-                count: Int(output.frameLength)).allSatisfy { abs($0) < 0.008 }
-            if quiet || frames >= 480000 {
-                let result = try stream.finish()
-                try await update(result.isEmpty ? text : result, true)
-                stream = try TinyRecognizer.Stream(owner: model, language: language)
+            let samples = UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength))
+            let block = allDay ? gate.process(samples) : (pcm: Array(samples), close: false)
+            guard !block.pcm.isEmpty else { continue }
+            if stream == nil { stream = try TinyRecognizer.Stream(owner: model, language: language) }
+            guard let decoder = stream else { throw TinyError.decode }
+            let text = try block.pcm.withUnsafeBufferPointer { try decoder.push($0) }
+            decoded.wrappingAdd(UInt32(block.pcm.count), ordering: .relaxed)
+            frames += block.pcm.count
+            let quiet = frames >= 240000 && samples.allSatisfy { abs($0) < 0.008 }
+            if block.close || quiet || frames >= 480000 {
+                let result = try decoder.finish()
+                try await update(result.isEmpty ? (text.isEmpty ? previous : text) : result, true)
+                stream = nil
                 frames = 0
                 previous = ""
-            } else if previous != text {
+            } else if !text.isEmpty && previous != text {
                 try await update(text, false)
                 previous = text
             }
         }
-        return try stream.finish()
+        return try stream?.finish() ?? ""
     }
 
-    // AVAudioConverter consumes the buffer synchronously and may ask for more.
     private final class Supply: @unchecked Sendable {
         var buffer: AVAudioPCMBuffer?
         init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
@@ -107,6 +112,7 @@ private final class LiveInput: @unchecked Sendable {
     private var ended: Int?
     private var failed = false
     private var grantedSession = false
+    private var allDay = false
     private var initialCharge: Int?
     private var lastCharge: Int?
     private var nextBatteryRead = ContinuousClock.now
@@ -126,6 +132,10 @@ private final class LiveInput: @unchecked Sendable {
     private func saveReport(_ reason: String) {
         let elapsed = ended ?? Int(began.duration(to: .now).components.seconds)
         report = "Audio \(meter.time) · Elapsed \(elapsed)s\nRestarts \(restarts)\n\(reason)"
+        if allDay {
+            let seconds = (input?.decoded.load(ordering: .relaxed) ?? 0) / 16000
+            report += "\nAll Day · ASR \(seconds)s"
+        }
         if ended != nil || ContinuousClock.now >= nextBatteryRead {
             sampleBattery()
             nextBatteryRead = .now + .seconds(60)
@@ -267,7 +277,11 @@ private final class LiveInput: @unchecked Sendable {
         if sealed {
             current = ""
             index += 1
-            flush()
+            if allDay && !final && !WCSession.default.isReachable && pending > 0 {
+                pending += 1
+            } else {
+                flush()
+            }
         }
     }
 
@@ -332,6 +346,7 @@ private final class LiveInput: @unchecked Sendable {
 
     func start(_ language: String) async {
         guard !active, !finishing, ready else { return }
+        allDay = UserDefaults.standard.bool(forKey: "watch.allDay")
         stoppedReason = nil
         meter = CaptureMeter()
         restarts = 0
@@ -382,8 +397,8 @@ private final class LiveInput: @unchecked Sendable {
             mark("Loading TinyASR")
             let model = try await LiveInput.loadModel()
             mark("Listening")
-            message = "Listening…"
-            let result = try await input.recognize(model: model, rate: format.sampleRate, language: language) { value, seal in
+            message = allDay ? "All Day · Listening…" : "Listening…"
+            let result = try await input.recognize(model: model, rate: format.sampleRate, language: language, allDay: allDay) { value, seal in
                 if ContinuousClock.now >= self.nextSample { self.mark("Recognizing") }
                 try self.persist(value, sealed: seal)
             }
@@ -425,6 +440,7 @@ private final class LiveInput: @unchecked Sendable {
 
 struct LiveNoteView: View {
     @ObservedObject var note: LiveNote
+    @AppStorage("watch.allDay") private var allDay = false
     @AppStorage("watch.live.language") private var language = "ru"
     @State private var inbox = false
 
@@ -446,6 +462,7 @@ struct LiveNoteView: View {
                 HStack(spacing: 4) {
                     Image(systemName: note.meter.receiving ? "mic.fill" : "mic.slash")
                         .accessibilityLabel(note.meter.receiving ? "Receiving audio" : "Waiting for audio")
+                    if allDay { Image(systemName: "leaf.fill").accessibilityLabel("All Day Mode") }
                     Text(note.meter.time).monospacedDigit()
                 }.font(.caption2).offset(y: -11).allowsHitTesting(false)
             }
@@ -466,6 +483,7 @@ struct LiveNoteView: View {
                 Button { languages = true } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "gearshape")
+                        if allDay { Image(systemName: "leaf.fill") }
                         if note.pending > 0 { Text("↑ \(note.pending)") }
                         else if !note.message.isEmpty { Text(note.message).lineLimit(1) }
                     }.font(.caption2).frame(minWidth: 44, minHeight: 32)
@@ -475,6 +493,11 @@ struct LiveNoteView: View {
         .sheet(isPresented: $languages) {
             NavigationStack {
                 List {
+                    Toggle("All Day Mode", isOn: $allDay)
+                        .disabled(note.active || note.finishing)
+                    if allDay {
+                        Text("Tap B to start or stop. The mic stays on. TinyASR skips quiet periods. Text syncs when iPhone reconnects.").font(.caption2)
+                    }
                     Picker("Language", selection: $language) {
                         Text("Русский").tag("ru")
                         Text("English").tag("en")

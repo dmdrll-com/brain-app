@@ -57,3 +57,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 Brain is free software. You may redistribute and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License or, at your option, any later version. Brain comes without any warranty. See [LICENSE](LICENSE).
 
 Third-party code, fonts and model weights retain their respective licenses. The build downloads the [TinyASR model weights](https://huggingface.co/TelegramMessenger/TinyASR) and [TinyASR source](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b) under GPL-3.0-or-later. Float32 checkpoints are available upstream. Silero VAD uses the MIT license. See the [Mac notices](macOS/BrainMac/ThirdPartyNotices.txt), [mobile notices](iOS/BrainMac/ThirdPartyNotices.txt), [Chrome extension notices](macOS/Integrations/GoogleMeet/extension/ThirdPartyNotices.txt), [Nunito license](iOS/Brand/Nunito/OFL.txt).
+
+### All Day Mode on Apple Watch
+
+Open the gear on the Watch, enable **All Day Mode**, select the language and tap **B**. The leaf marks All Day Mode. Tap **B** again to stop. The microphone stays active through quiet periods. A local voice activity estimate gates TinyASR with a one-second in-memory pre-roll and about 1.5 seconds of trailing audio. Quiet speech may be missed and background noise may trigger recognition. Only text is queued on the Watch. Reconnect the paired iPhone to deliver the note to Inbox.
+
+After stopping, open **Last session** under the gear. Compare captured audio time with elapsed time to spot interruptions. ASR time counts audio passed to TinyASR, including pre-roll. The battery rate appears after at least 30 minutes unplugged, a drop of at least five percentage points and 98% microphone coverage. Actual runtime depends on speech, noise, battery condition and watchOS interruptions. Use with consent.
