@@ -68,27 +68,51 @@ private struct PhoneRootView: View {
     @State private var promptedThisVisit = false
     @State private var sheet: Sheet?
 
+    @ObservedObject private var preview = LivePreview.shared
+
     private var recorderScreen: some View {
         Color.clear
             .background { Color.black.ignoresSafeArea() }
             .overlay {
-                Button {
-                    recording.toggle()
-                } label: {
-                    BrainRecordingMark(isRecording: recording.isRecording)
+                VStack(spacing: 0) {
+                    ZStack {
+                        if recording.isRecording {
+                            BrainRecordingTimer(startedAt: recording.recordingStartedAt)
+                                .padding(.bottom, 16)
+                                .allowsHitTesting(false)
+                        }
+                        Color.clear.frame(height: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    Button {
+                        recording.toggle()
+                    } label: {
+                        BrainRecordingMark(isRecording: recording.isRecording)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(recording.isRecording || recording.isStarting ? Text("Stop") : Text("Start"))
+                    .accessibilityIdentifier("brain.recording.toggle")
+                    .accessibilityHint(recording.status)
+                    .accessibilityValue(recording.isRecording ? "recording" : (recording.isStarting ? "requestingPermission" : "ready"))
+                    .fixedSize()
+                    ZStack {
+                        if recording.isRecording && !preview.text.isEmpty {
+                            Text(String(preview.text.suffix(100)))
+                                .font(.body).foregroundStyle(.white).multilineTextAlignment(.center)
+                                .lineLimit(3).truncationMode(.head).padding(.horizontal, 20)
+                                .padding(.top, 16)
+                                .accessibilityIdentifier("brain.live.transcript")
+                                .allowsHitTesting(false)
+                        }
+                        Color.clear.frame(height: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(recording.isRecording || recording.isStarting ? Text("Stop") : Text("Start"))
-                .accessibilityIdentifier("brain.recording.toggle")
-                .accessibilityHint(recording.status)
-                .accessibilityValue(recording.isRecording ? "recording" : (recording.isStarting ? "requestingPermission" : "ready"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
             }
             .overlay(alignment: .bottom) {
-                BrainRecordingFooter(startedAt: recording.isRecording ? recording.recordingStartedAt : nil) {
-                    sheet = .settings
-                }
+                BrainRecordingFooter { sheet = .settings }
             }
             .overlay(alignment: .topTrailing) {
                 Button { sheet = .inbox } label: {

@@ -11,7 +11,7 @@ struct BrainWatchApp: App {
         WindowGroup {
             NavigationStack { LiveNoteView(note: note) }
                 .onOpenURL { url in
-                    if url.scheme == "brain", url.host == "capture" { note.toggle() }
+                    if url.scheme == "brain", url.host == "capture" { note.openCapture() }
                 }
                 .task { note.activate() }
         }

@@ -37,3 +37,24 @@ public struct MicrophoneMonitor: Sendable {
         return .recover
     }
 }
+
+import Foundation
+
+/// One sample per second from a wrapping frame counter on the audio thread.
+public struct CaptureMeter: Sendable {
+    private var last: UInt32 = 0
+    public private(set) var seconds: Double = 0
+    public private(set) var receiving = false
+    public init() {}
+    public mutating func sample(frames: UInt32, rate: Double) {
+        let delta = frames &- last
+        last = frames
+        receiving = delta > 0 && rate.isFinite && rate > 0
+        if receiving { seconds += Double(delta) / rate }
+    }
+    public var time: String {
+        let n = Int(seconds)
+        return n < 3600 ? String(format: "%02d:%02d", n / 60, n % 60)
+            : String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
+    }
+}

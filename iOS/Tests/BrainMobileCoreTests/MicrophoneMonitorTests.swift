@@ -17,3 +17,19 @@ import Testing
     let actions = (0..<6).map { _ in monitor.check(buffers: 1, running: true) }
     #expect(actions == [.wait, .wait, .recover, .wait, .wait, .stop])
 }
+
+@Test func onlyCapturedFramesAdvanceTime() {
+    var meter = CaptureMeter()
+    meter.sample(frames: 72000, rate: 48000)
+    #expect(meter.receiving && meter.time == "00:01")
+    meter.sample(frames: 72000, rate: 48000)
+    #expect(!meter.receiving && meter.seconds == 1.5)
+    meter.sample(frames: 96000, rate: 48000)
+    #expect(meter.time == "00:02")
+    meter.sample(frames: 172800000, rate: 48000)
+    #expect(meter.time == "1:00:00")
+    meter.sample(frames: .max, rate: 48000)
+    let before = meter.seconds
+    meter.sample(frames: 47999, rate: 48000)
+    #expect(meter.seconds == before + 1)
+}

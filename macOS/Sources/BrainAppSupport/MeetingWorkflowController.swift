@@ -499,7 +499,7 @@ public final class MeetingWorkflowController: ObservableObject {
                 saved.transcript = try await provider.transcribe(record: saved, packageURL: store.packageURL(for: id))
                 try Task.checkCancellation()
                 guard saved.transcript.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
-                    copyMessage = "No speech detected. Original unchanged."; return
+                    copyMessage = "Original unchanged."; return
                 }
                 saved.recognitionModel = model.title
                 saved.recognitionDuration = Date().timeIntervalSince(started)

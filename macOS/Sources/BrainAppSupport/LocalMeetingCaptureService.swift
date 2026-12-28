@@ -135,6 +135,9 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
         }
 
         self.packageURL = packageURL
+        if let url = try? SpeechModel.selected.url() {
+            LivePreview.shared.start(url: url, microphone: microphoneRecorder != nil, system: systemCapture?.preview)
+        }
         startedAt = Date()
         return MeetingCaptureStart(channels: channels, warnings: warnings)
     }
@@ -142,6 +145,7 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
     public func stop() async throws -> [AudioEvidence] {
         guard let packageURL, let startedAt else { throw LocalMeetingCaptureError.notRecording }
 
+        LivePreview.shared.stop()
         microphoneRecorder?.stop()
         let microphoneURL = microphoneRecorder?.url
         microphoneRecorder = nil
@@ -251,6 +255,7 @@ private struct SystemAudioResult: Sendable {
 
 private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let outputURL: URL
+    let preview = PreviewFeed()
     private let queue = DispatchQueue(label: "brain.capture.system-audio")
     private let writer: AudioSampleWriter
     private var stream: SCStream?
@@ -312,6 +317,15 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer) else { return }
         writer.append(sampleBuffer)
+        let count = sampleBuffer.numSamples
+        guard count > 0, let description = sampleBuffer.formatDescription,
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description),
+              let format = AVAudioFormat(streamDescription: asbd),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sampleBuffer, at: 0, frameCount: Int32(count),
+                                                           into: buffer.mutableAudioBufferList) == noErr else { return }
+        preview.accept(buffer)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {

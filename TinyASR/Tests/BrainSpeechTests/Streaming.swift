@@ -29,3 +29,38 @@ func streaming() throws {
         #expect(throws: TinyError.self) { _ = try stream.finish() }
     }
 }
+
+#if os(macOS) || os(iOS)
+import AVFoundation
+
+@Test("Live preview detects language and emits text before stop at 48 kHz",
+      .enabled(if: ProcessInfo.processInfo.environment["BRAIN_SPEECH_PCM"] != nil))
+func preview() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["BRAIN_SPEECH_PCM"])
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent(".tinyasr/models/en-ru-uk.tzf")
+    let samples = try Data(contentsOf: URL(fileURLWithPath: path)).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    for channels: AVAudioChannelCount in [1, 2] {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: channels))
+        let feed = PreviewFeed()
+        let lines = AsyncStream<String>.makeStream()
+        for start in stride(from: 0, to: samples.count, by: 1600) {
+            let n = min(1600, samples.count - start) * 3
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)))
+            buffer.frameLength = AVAudioFrameCount(n)
+            for channel in 0..<Int(channels) {
+                for i in 0..<n { buffer.floatChannelData![channel][i] = samples[start + i / 3] }
+            }
+            feed.accept(buffer)
+        }
+        feed.pipe.continuation.finish()
+        try await feed.run(url: url) { value in lines.continuation.yield(value) }
+        lines.continuation.finish()
+        var results = [String]()
+        for await line in lines.stream { results.append(line) }
+        #expect(results.count > 1)
+        #expect(results.contains { $0.lowercased().contains("сегодня") })
+    }
+}
+#endif

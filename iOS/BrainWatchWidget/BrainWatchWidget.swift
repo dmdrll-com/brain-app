@@ -45,7 +45,7 @@ struct BrainWidgetView: View {
             }
         }
         .containerBackground(.fill.tertiary, for: .widget)
-        .accessibilityLabel(listening ? "Stop dictation" : "Start dictation")
+        .accessibilityLabel(listening ? "View dictation" : "Start dictation")
     }
 }
 
@@ -57,7 +57,7 @@ struct BrainQuickCaptureWidget: Widget {
             BrainWidgetView(listening: entry.listening)
         }
         .configurationDisplayName("Brain")
-        .description("Start or stop an explicit local recording without showing note content.")
+        .description("Start or view dictation without showing note content.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }
 }

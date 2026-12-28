@@ -111,6 +111,9 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
                 recordingStartedAt = .now
                 isRecording = true; status = "Recording"
                 #if os(iOS)
+                if let url = try? SpeechModel.selected.url() {
+                    LivePreview.shared.start(url: url, microphone: true)
+                }
                 MobileCrashReportCollector.record(.recordingStarted)
                 #endif
                 #if os(watchOS)
@@ -128,6 +131,7 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
         startID = nil; isStarting = false
         guard var record = current else { return }
         #if os(iOS)
+        LivePreview.shared.stop()
         MobileCrashReportCollector.record(.recordingStopped)
         #endif
         record.duration = recorder?.currentTime ?? 0
@@ -205,7 +209,7 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
                 let text = try await transcriber.transcribe(audio: audio, model: model)
                 try Task.checkCancellation()
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    copyResult[id] = "No speech detected. Original unchanged."; return
+                    copyResult[id] = "Original unchanged."; return
                 }
                 copy.transcript = text
                 copy.recognitionModel = choice.title
@@ -295,7 +299,7 @@ final class MobileRecordingController: NSObject, ObservableObject, AVAudioRecord
                     record.exported = true; try archive.save(record)
                 }
                 if !isRecording {
-                    status = record.transcript?.isEmpty == false ? "Transcript saved" : "Audio saved — no speech detected"
+                    status = record.transcript?.isEmpty == false ? "Transcript saved" : "Audio saved"
                 }
             } catch {
                 if record.state != .complete { record.state = error is CancellationError ? .pending : .failed }

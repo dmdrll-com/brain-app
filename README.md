@@ -10,8 +10,8 @@ Both apps live on `main`. Each directory is an independent Swift package and Xco
 
 | Directory | Source baseline | Xcode scheme | Minimum OS |
 | --- | --- | --- | --- |
-| [macOS](macOS) | 0.5.37 (68) | BrainMac | macOS 15, Apple silicon |
-| [iOS](iOS) | 1.0.1 (71) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
+| [macOS](macOS) | 0.5.37 (73) | BrainMac | macOS 15, Apple silicon |
+| [iOS](iOS) | 1.0.1 (72) | BrainMobile, BrainWatch | iOS 18, watchOS 11 |
 
 These are development projects with example bundle identifiers and automatic signing. No distribution profiles or signing keys are required for simulator builds.
 
@@ -44,7 +44,9 @@ On iPhone use **Choose Shared Settings Folder** to select the Brain folder in iC
 
 On watchOS the build uses a separate copy of the pinned Rust source. The watch-source.sh script limits the temporary buffer pool to 1 MiB and puts large static model weights in read-only file mappings. Only model data is written to the unlinked backing files. Runtime attention matrices and microphone samples remain in memory. If a session disappears unexpectedly, reopen the gear menu to see the last recorded stage and approximate memory headroom. This diagnostic stays on the Watch.
 
-On Apple Watch, open Inbox from the top right. Tap B or the complication to start or stop dictation. The complication shows a white circle with a black dot while microphone buffers arrive. WidgetKit can delay updates. Brain attempts to restart a stalled audio stream once. If watchOS interrupts the microphone, tap B to start again.
+On iPhone and Mac, a rolling local TinyASR preview appears during recording after language detection. The Mac panel shows the latest speech from the microphone or system audio. The final transcript is produced separately from the recording.
+
+On Apple Watch, open Inbox from the top right. Tap B or the complication to start. Reopening the complication during dictation shows the current transcript. Only the center button stops dictation manually. The microphone icon and timer reflect incoming audio frames, including silence. Watch settings show the last session’s captured duration, elapsed time, restart attempts and stop reason. Brain requests a failure haptic on unexpected stops when watchOS permits it. The complication shows a white circle with a black dot while microphone buffers arrive. WidgetKit can delay updates. Brain attempts to restart a stalled audio stream once. If watchOS interrupts the microphone, tap B to start again.
 
 The Watch seals text near pauses after 15 seconds or at 30 seconds, and flushes the last segment on Stop. A local queue keeps unacknowledged text while disconnected. The paired phone writes one Markdown file per session to its configured Inbox. To retry, open Brain on both devices and check the pending count in Watch settings. Keep the file in place and preserve its receipt comment until delivery finishes. The phone confirms a local write. iCloud Drive controls subsequent synchronization.
 

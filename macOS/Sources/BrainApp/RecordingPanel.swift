@@ -1,4 +1,5 @@
 import AppKit
+import BrainCore
 import BrainAppSupport
 import SwiftUI
 
@@ -40,8 +41,7 @@ final class RecordingPanel: NSPanel {
         if isVisible { orderOut(nil); return }
         anchor = button
         display.update(screen: button.window?.screen)
-        let side = RecordingCircleSize.panelSide(canvas: display.canvas)
-        resize(to: NSSize(width: side, height: side))
+        updatePreviewSize(LivePreview.shared.active)
         positionBelowAnchor()
         makeKeyAndOrderFront(nil)
         startDismissalMonitors()
@@ -71,10 +71,14 @@ final class RecordingPanel: NSPanel {
         globalMonitor = nil
     }
 
+    func updatePreviewSize(_ active: Bool) {
+        let side = RecordingCircleSize.panelSide(canvas: display.canvas)
+        resize(to: active ? NSSize(width: max(300, side), height: side + 60) : NSSize(width: side, height: side))
+    }
+
     private func resize(to size: NSSize) {
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
-        let side = max(size.width, size.height)
-        let target = NSSize(width: side, height: side)
+        let target = size
         if frame.size != target { setContentSize(target) }
         positionBelowAnchor()
     }

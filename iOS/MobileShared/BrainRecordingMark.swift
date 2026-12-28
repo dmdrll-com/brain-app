@@ -74,12 +74,11 @@ struct BrainRecordingMark: View {
 }
 
 struct BrainRecordingFooter: View {
-    let startedAt: ContinuousClock.Instant?
     let showSettings: () -> Void
 
     var body: some View {
-        BrainRecordingTimer(startedAt: startedAt)
-            .frame(minHeight: 44)
+        Color.clear
+            .frame(height: 44)
             .overlay(alignment: .leading) {
                 Button(action: showSettings) {
                     Image(systemName: "gearshape")

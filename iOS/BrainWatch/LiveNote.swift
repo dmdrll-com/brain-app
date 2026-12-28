@@ -6,9 +6,11 @@ import Combine
 import WatchConnectivity
 import Synchronization
 import os
+import WatchKit
 
 // Audio stays in bounded memory. The audio callback never runs the decoder.
 private final class LiveInput: @unchecked Sendable {
+    let captured = Atomic<UInt32>(0)
     let buffers = Atomic<UInt32>(0)
     // Allow a bounded startup backlog while the model loads after activating the mic.
     let blocks = AsyncThrowingStream<[Float], Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
@@ -18,6 +20,7 @@ private final class LiveInput: @unchecked Sendable {
             blocks.continuation.finish(throwing: TinyError.decode)
             return
         }
+        captured.wrappingAdd(buffer.frameLength, ordering: .relaxed)
         buffers.wrappingAdd(1, ordering: .relaxed)
         if case .dropped = blocks.continuation.yield(Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))) {
             blocks.continuation.finish(throwing: TinyError.decode)
@@ -96,16 +99,44 @@ private final class LiveInput: @unchecked Sendable {
     private var heartbeat: Task<Void, Never>?
     private var stoppedReason: String?
 
+    @Published private(set) var meter = CaptureMeter()
+    @Published private(set) var report = UserDefaults.standard.string(forKey: "capture.report") ?? ""
+    private var sampleRate = 0.0
+    private var restarts = 0
+    private var began = ContinuousClock.now
+    private var ended: Int?
+    private var failed = false
+    private var grantedSession = false
+
+    private func saveReport(_ reason: String) {
+        let elapsed = ended ?? Int(began.duration(to: .now).components.seconds)
+        report = "Audio \(meter.time) · Elapsed \(elapsed)s\nRestarts \(restarts)\n\(reason)"
+        UserDefaults.standard.set(report, forKey: "capture.report")
+    }
+
+    private func alertOnce() {
+        guard !failed else { return }
+        failed = true
+        WKInterfaceDevice.current().play(.failure)
+    }
+
     private func monitor(_ input: LiveInput, engine: AVAudioEngine, rate: Double) {
+        sampleRate = rate
         heartbeat = Task { @MainActor in
             var state = MicrophoneMonitor()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard self.active, self.input === input else { return }
+                self.meter.sample(frames: input.captured.load(ordering: .relaxed), rate: rate)
+                if ContinuousClock.now >= self.nextReport {
+                    self.saveReport("Last checkpoint")
+                    self.nextReport = .now + .seconds(5)
+                }
                 switch state.check(buffers: input.buffers.load(ordering: .relaxed), running: engine.isRunning) {
                 case .wait: break
                 case .show, .renew: CaptureStatus.publish(true)
                 case .recover:
+                    self.restarts += 1
                     CaptureStatus.publish(false)
                     let format = engine.inputNode.outputFormat(forBus: 0)
                     guard format.sampleRate == rate, format.channelCount > 0 else {
@@ -129,11 +160,14 @@ private final class LiveInput: @unchecked Sendable {
         }
     }
 
-    func interrupt() {
+    private var nextReport = ContinuousClock.now
+
+    func interrupt(_ reason: String = "Microphone stopped") {
         guard active else { return }
-        stoppedReason = "Microphone interrupted. Tap B to restart."
+        stoppedReason = reason + ". Tap B to restart."
         interrupted = stoppedReason ?? ""
         stop()
+        alertOnce()
     }
     private var ready = false
     @Published private(set) var interrupted = ""
@@ -172,6 +206,11 @@ private final class LiveInput: @unchecked Sendable {
 
     func toggle() {
         if active { stop(); return }
+        openCapture()
+    }
+
+    func openCapture() {
+        guard !active, !finishing else { return }
         activate()
         guard ready, !finishing else { return }
         Task { await start(UserDefaults.standard.string(forKey: "watch.live.language") ?? "ru") }
@@ -250,6 +289,11 @@ private final class LiveInput: @unchecked Sendable {
     func start(_ language: String) async {
         guard !active, !finishing, ready else { return }
         stoppedReason = nil
+        meter = CaptureMeter()
+        restarts = 0
+        failed = false
+        ended = nil
+        interrupted = ""
         active = true
         text = ""
         current = ""
@@ -267,6 +311,10 @@ private final class LiveInput: @unchecked Sendable {
         let granted = await AVAudioApplication.requestRecordPermission()
         guard granted, active else { message = granted ? "" : "Microphone access needed"; return }
         do {
+            grantedSession = true
+            began = .now
+            nextReport = began + .seconds(5)
+            saveReport("Starting microphone")
             mark("Starting microphone")
             try audio.setCategory(.record, mode: .default)
             try audio.setActive(true)
@@ -290,10 +338,15 @@ private final class LiveInput: @unchecked Sendable {
                 try self.persist(value, sealed: seal)
             }
             try persist(result.isEmpty ? current : result, sealed: true, final: true)
-            message = index == 0 ? "No speech detected" : "Waiting for iPhone"
+            message = index == 0 ? "" : "Waiting for iPhone"
         } catch {
             do { try persist(current, sealed: true, final: true) }
             catch { ready = false }
+            if active {
+                stoppedReason = engine == nil ? "Microphone unavailable" : "Dictation failed"
+                stop()
+                alertOnce()
+            }
             message = "Stopped. " + error.localizedDescription
         }
     }
@@ -306,6 +359,12 @@ private final class LiveInput: @unchecked Sendable {
         CaptureStatus.publish(false)
         engine?.stop()
         engine?.inputNode.removeTap(onBus: 0)
+        if let input { meter.sample(frames: input.captured.load(ordering: .relaxed), rate: sampleRate) }
+        if grantedSession {
+            ended = Int(began.duration(to: .now).components.seconds)
+            saveReport(stoppedReason ?? "Stopped manually")
+            grantedSession = false
+        }
         engine = nil
         input?.blocks.continuation.finish()
         input = nil
@@ -331,6 +390,15 @@ struct LiveNoteView: View {
             .accessibilityIdentifier("brain.watch.recording.toggle")
         }
         .ignoresSafeArea()
+        .overlay(alignment: .top) {
+            if note.active {
+                HStack(spacing: 4) {
+                    Image(systemName: note.meter.receiving ? "mic.fill" : "mic.slash")
+                        .accessibilityLabel(note.meter.receiving ? "Receiving audio" : "Waiting for audio")
+                    Text(note.meter.time).monospacedDigit()
+                }.font(.caption2).offset(y: -11).allowsHitTesting(false)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { inbox = true } label: { Image(systemName: "tray") }
@@ -362,6 +430,9 @@ struct LiveNoteView: View {
                         Text("Українська").tag("uk")
                     }.pickerStyle(.navigationLink)
                     Text("TinyASR on Watch. Only text is saved.").font(.caption)
+                    if !note.report.isEmpty {
+                        Section("Last session") { Text(note.report).font(.caption2) }
+                    }
                     if !note.message.isEmpty { Text(note.message) }
                     if !note.interrupted.isEmpty { Text(note.interrupted).font(.caption2) }
                     if note.pending > 0 { Button("Pending: \(note.pending) · Retry") { note.flush() } }
@@ -372,7 +443,7 @@ struct LiveNoteView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
             .receive(on: DispatchQueue.main)) { event in
                 if let kind = event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                   kind == AVAudioSession.InterruptionType.began.rawValue { note.interrupt() }
+                   kind == AVAudioSession.InterruptionType.began.rawValue { note.interrupt("Interrupted by watchOS") }
             }
     }
 }

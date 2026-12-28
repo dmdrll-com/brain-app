@@ -304,6 +304,7 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
 
 private struct BrainMenuView: View {
     @StateObject private var display = RecordingDisplaySize()
+    @ObservedObject private var preview = LivePreview.shared
     @FocusState private var recordingButtonFocused: Bool
     @ObservedObject var meeting: MeetingWorkflowController
     @ObservedObject var launchAtLogin: LaunchAtLoginController
@@ -315,84 +316,109 @@ private struct BrainMenuView: View {
 
     var body: some View {
         let side = RecordingCircleSize.panelSide(canvas: display.canvas) - 16
-        ZStack {
+        Group {
             ZStack {
-                Button {
-                    Task {
-                        if meeting.canStop { await meeting.stopAndProcess(waitForProcessing: false) }
-                        else {
-                            meeting.reset()
-                            await meeting.start(title: meeting.detectedMeetingTitle)
-                        }
-                    }
-                } label: {
-                    Image(nsImage: BrainMenuBarController.mark(recording: meeting.phase == .recording, size: display.canvas))
-                        .frame(width: display.canvas, height: display.canvas)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .focused($recordingButtonFocused)
-                .focusEffectDisabled()
-                .overlay {
-                    if recordingButtonFocused {
-                        Circle()
-                            .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1)
-                            .padding(display.canvas * 0.05)
+                VStack(spacing: 0) {
+                    ZStack {
+                        if meeting.canStop {
+                            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                let elapsed = meeting.recordingElapsed() ?? 0
+                                Text(timerText(elapsed))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                    .accessibilityLabel(meeting.phase == .paused ? "Recording paused" : "Recorded time")
+                                    .accessibilityValue(timerText(elapsed))
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: 68, height: 24)
                             .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .help(buttonTitle)
-                .accessibilityLabel(buttonTitle)
-                .disabled((!notesFolder.isSetupComplete && !meeting.canStop) || meeting.phase == .starting || (meeting.phase == .processing && !meeting.canStart))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            ZStack {
-                HStack {
-                    Button {
-                        NSApplication.shared.windows.first { $0 is RecordingPanel }?.orderOut(nil)
-                        settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
-                            BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
                         }
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                        Color.clear.frame(height: 0)
                     }
-                    .help("Settings")
-                    .accessibilityLabel("Settings")
-                    .buttonStyle(.plain)
-                    Spacer()
-                    Button {
-                        NSApplication.shared.terminate(nil)
-                    } label: {
-                        Text("Quit")
-                            .frame(minWidth: 44, minHeight: 28)
-                            .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    ZStack {
+                        Button {
+                            Task {
+                                if meeting.canStop { await meeting.stopAndProcess(waitForProcessing: false) }
+                                else {
+                                    meeting.reset()
+                                    await meeting.start(title: meeting.detectedMeetingTitle)
+                                }
+                            }
+                        } label: {
+                            Image(nsImage: BrainMenuBarController.mark(recording: meeting.phase == .recording, size: display.canvas))
+                                .frame(width: display.canvas, height: display.canvas)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .focused($recordingButtonFocused)
+                        .focusEffectDisabled()
+                        .overlay {
+                            if recordingButtonFocused {
+                                Circle()
+                                    .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1)
+                                    .padding(display.canvas * 0.05)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .help(buttonTitle)
+                        .accessibilityLabel(buttonTitle)
+                        .disabled((!notesFolder.isSetupComplete && !meeting.canStop) || meeting.phase == .starting || (meeting.phase == .processing && !meeting.canStart))
                     }
-                    .buttonStyle(.plain)
+                    .fixedSize()
+                    ZStack {
+                        if preview.active {
+                            Text(String(preview.text.suffix(100)))
+                                .font(.body).multilineTextAlignment(.center)
+                                .lineLimit(2).truncationMode(.head)
+                                .padding(.top, 4).padding(.horizontal, 10)
+                                .accessibilityIdentifier("brain.live.transcript")
+                                .allowsHitTesting(false)
+                        }
+                        Color.clear.frame(height: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
-                if meeting.canStop {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        let elapsed = meeting.recordingElapsed() ?? 0
-                        Text(timerText(elapsed))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .accessibilityLabel(meeting.phase == .paused ? "Recording paused" : "Recorded time")
-                            .accessibilityValue(timerText(elapsed))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZStack {
+                    HStack {
+                        Button {
+                            NSApplication.shared.windows.first { $0 is RecordingPanel }?.orderOut(nil)
+                            settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
+                                BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
+                            }
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .help("Settings")
+                        .accessibilityLabel("Settings")
+                        .buttonStyle(.plain)
+                        Spacer()
+                        Button {
+                            NSApplication.shared.terminate(nil)
+                        } label: {
+                            Text("Quit")
+                                .frame(minWidth: 44, minHeight: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 52, height: 28)
-                    .allowsHitTesting(false)
                 }
+                .frame(height: 28)
+                .frame(maxHeight: .infinity, alignment: .bottom)
             }
-            .frame(height: 28)
-            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(8)
+            .frame(maxWidth: .infinity)
+            .frame(height: side + (preview.active ? 60 : 0))
         }
-        .padding(8)
-        .frame(width: side, height: side)
+        .onChange(of: preview.active) { _, active in
+            (NSApplication.shared.windows.first { $0 is RecordingPanel } as? RecordingPanel)?.updatePreviewSize(active)
+        }
         .background(.black)
         .overlay(alignment: .topTrailing) {
             Button(action: showInbox) {
