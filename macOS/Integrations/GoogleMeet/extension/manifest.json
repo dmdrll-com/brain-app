@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "Brain \u2014 Google Meet context",
+  "version": "0.1.9",
+  "description": "Local joined-call context for Brain. Does not capture audio, video or transcripts.",
+  "permissions": [
+    "nativeMessaging",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "route.js",
+        "detector.js",
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "incognito": "not_allowed",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Brain",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png"
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoce9wq4ioIoptoVQSJiZvH107f0vVfvY008VFcH2V++f+ss3/b9MBqWukQElPn2Utg+qnz5rshTNy6+OX8QDmm6/KgZ/ZVca55SRcFsmPsj0n6jwjEqJpNwgFPxzXihpY1R4Blmu0bXM0wbudw4dH5F+SprjbxRGxnZQgb9ykeHrmGh+qS5nZqAZFJcF3HSbI/ny3GLRuX7/KHhJhB7+Gd1fx9dXj/LzJFjHgBqjwf5dszfBR+RMWY4IbUQoCrgZ4TZnS2/g5libYVFt1knhV6Lf2JupmVdbKi1g10TZDoTEND8SmZkJG1VVBK0ooHfn3TDvZvyPwziRg4RLolPzHwIDAQAB",
+  "minimum_chrome_version": "105",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ]
+}

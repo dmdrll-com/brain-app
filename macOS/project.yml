@@ -1,0 +1,72 @@
+name: BrainMobile
+options:
+  bundleIdPrefix: com.deemidroll.brain
+  deploymentTarget:
+    macOS: "15.0"
+    iOS: "18.0"
+    watchOS: "11.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "0.5.36"
+    CURRENT_PROJECT_VERSION: "63"
+    CODE_SIGN_STYLE: Automatic
+packages:
+  BrainPackage:
+    path: .
+targets:
+  BrainMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - Sources/BrainApp
+      - BrainMac
+      - path: BrainMac/ThirdPartyNotices.txt
+        buildPhase: resources
+    preBuildScripts:
+      - name: Embed verified offline Whisper model
+        script: "\"${SRCROOT}/scripts/embed-whisper-model.sh\""
+        basedOnDependencyAnalysis: false
+      - name: Embed Chrome connection resources
+        script: "\"${SRCROOT}/scripts/embed-chrome-extension.sh\""
+        basedOnDependencyAnalysis: false
+    info:
+      path: BrainMac/Info.plist
+      properties:
+        CFBundleDisplayName: Brain
+        CFBundleName: Brain
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        BrainRequirePublicationReview: true
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSUIElement: true
+        NSMicrophoneUsageDescription: Brain records meeting microphone audio locally when you press Start or enable automatic recording for Google Meet, FaceTime or Zoom.
+        NSScreenCaptureUsageDescription: Brain captures system audio for recordings and reads FaceTime call controls locally to detect joined calls when you enable FaceTime. Detection frames and text stay in memory. System audio may include other apps.
+        NSHumanReadableCopyright: Copyright © 2026 Dmitry Akimov
+        NSPrincipalClass: NSApplication
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios
+        PRODUCT_NAME: Brain
+        MARKETING_VERSION: "0.5.36"
+        CURRENT_PROJECT_VERSION: "63"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: BrainMac/BrainMac.entitlements
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) BRAIN_APP_STORE
+        ARCHS: arm64
+    dependencies:
+      - package: BrainPackage
+        product: BrainCore
+      - package: BrainPackage
+        product: BrainAppSupport
+    scheme:
+      gatherCoverageData: false
+

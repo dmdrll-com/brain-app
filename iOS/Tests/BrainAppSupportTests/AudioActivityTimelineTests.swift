@@ -1,0 +1,58 @@
+@testable import BrainAppSupport
+import Testing
+
+@Test("audio activity timeline rejects Whisper segments inside live-run digital silence")
+func liveRunSilenceIsRejected() {
+    let timeline = AudioActivityTimeline(
+        silenceDetectionOutput: """
+        [silencedetect] silence_start: 0
+        [silencedetect] silence_end: 108.851625 | silence_duration: 108.851625
+        [silencedetect] silence_start: 137.081479
+        [silencedetect] silence_end: 151.36 | silence_duration: 14.278521
+        """,
+        duration: 151.36
+    )
+
+    #expect(timeline.intervals.count == 1)
+    #expect(!timeline.hasActivity(from: 0, to: 2))
+    #expect(timeline.hasActivity(from: 120, to: 137))
+    #expect(!timeline.hasActivity(from: 150, to: 151.36))
+    #expect(timeline.activityRange(from: 0, to: 120) == 108.851625 ..< 120)
+}
+
+@Test("continuous audio remains active when ffmpeg reports no silence")
+func continuousAudioRemainsActive() {
+    let timeline = AudioActivityTimeline(silenceDetectionOutput: "", duration: 6)
+
+    #expect(timeline.intervals == [0 ..< 6])
+    #expect(timeline.hasActivity(from: 1, to: 4))
+}
+
+@Test("an all-silent track produces no active interval")
+func allSilentTrackHasNoActivity() {
+    let timeline = AudioActivityTimeline(
+        silenceDetectionOutput: """
+        [silencedetect] silence_start: 0
+        [silencedetect] silence_end: 8 | silence_duration: 8
+        """,
+        duration: 8
+    )
+
+    #expect(timeline.intervals.isEmpty)
+    #expect(!timeline.hasActivity(from: 0, to: 8))
+}
+
+@Test("in-process PCM activity detection replaces the external ffmpeg gate")
+func pcmActivityDetection() {
+    let sampleRate = 100.0
+    let silence = [Float](repeating: 0, count: 100)
+    let speech = [Float](repeating: 0.1, count: 100)
+    let timeline = AudioActivityTimeline(
+        samples: silence + speech + silence,
+        sampleRate: sampleRate
+    )
+
+    #expect(!timeline.hasActivity(from: 0, to: 0.9))
+    #expect(timeline.hasActivity(from: 1, to: 2))
+    #expect(!timeline.hasActivity(from: 2.1, to: 3))
+}

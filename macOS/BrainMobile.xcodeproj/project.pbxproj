@@ -1,0 +1,462 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		24A501B3E924E726B36E98EC /* TranscriptionProblemReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5929599AEC33E81A43FE674E /* TranscriptionProblemReportView.swift */; };
+		30BD43CBE5E1965609CDF078 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198327B7A41549AB8C2900AB /* InboxView.swift */; };
+		58FBF305ECD8E89CBB26D1FB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 211830668D25BD3B54322B7B /* Assets.xcassets */; };
+		622DBE8787B14C6128642E0B /* BrainAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = EA9F5A4B1AF97A6BF7A54EA4 /* BrainAppSupport */; };
+		6DC2C2AE86CE20708640581B /* RecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77264D1EF683547FDB4E08B6 /* RecordingPanel.swift */; };
+		70F82002FEF7AD54F94704F2 /* BrainCore in Frameworks */ = {isa = PBXBuildFile; productRef = BD706EEF074A45DD712906FA /* BrainCore */; };
+		8473365E77CB6EDE5EE34304 /* RecordingDisplaySize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 690A823DA5FC572CD9C13BAD /* RecordingDisplaySize.swift */; };
+		CF3ECC7AA823908B547623C4 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2855093A5F61FB8EB9754598 /* PrivacyInfo.xcprivacy */; };
+		EC676E9336891BEDA4D2D761 /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = 19A23D0BF613FEFF640B050F /* ThirdPartyNotices.txt */; };
+		F5D782260075FC9A043648F8 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = F5644C9BFFABF683CF1C89AB /* AppIcon.icon */; };
+		FB9C2C1D72F69509AEF6DEF1 /* BrainApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2DC2BEBD4E9F03F652A36A /* BrainApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		198327B7A41549AB8C2900AB /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
+		19A23D0BF613FEFF640B050F /* ThirdPartyNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices.txt; sourceTree = "<group>"; };
+		211830668D25BD3B54322B7B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		25D6095A0F9584720C4F930C /* BrainMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BrainMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2855093A5F61FB8EB9754598 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		5929599AEC33E81A43FE674E /* TranscriptionProblemReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionProblemReportView.swift; sourceTree = "<group>"; };
+		5FF2095C7EAFE0ECAA71B54D /* BrainMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BrainMac.entitlements; sourceTree = "<group>"; };
+		690A823DA5FC572CD9C13BAD /* RecordingDisplaySize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingDisplaySize.swift; sourceTree = "<group>"; };
+		77264D1EF683547FDB4E08B6 /* RecordingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPanel.swift; sourceTree = "<group>"; };
+		8E3EC32837F7FAEFA83D5C67 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		A75DDC1D039E2E8167A69F7E /* macOS */ = {isa = PBXFileReference; lastKnownFileType = folder; name = macOS; path = .; sourceTree = SOURCE_ROOT; };
+		AB2DC2BEBD4E9F03F652A36A /* BrainApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainApp.swift; sourceTree = "<group>"; };
+		F5644C9BFFABF683CF1C89AB /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		93AF11BC1735C4FC2EC82A32 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				70F82002FEF7AD54F94704F2 /* BrainCore in Frameworks */,
+				622DBE8787B14C6128642E0B /* BrainAppSupport in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		268CCE546D910082ABAC8A23 /* BrainApp */ = {
+			isa = PBXGroup;
+			children = (
+				AB2DC2BEBD4E9F03F652A36A /* BrainApp.swift */,
+				198327B7A41549AB8C2900AB /* InboxView.swift */,
+				690A823DA5FC572CD9C13BAD /* RecordingDisplaySize.swift */,
+				77264D1EF683547FDB4E08B6 /* RecordingPanel.swift */,
+				5929599AEC33E81A43FE674E /* TranscriptionProblemReportView.swift */,
+			);
+			name = BrainApp;
+			path = Sources/BrainApp;
+			sourceTree = "<group>";
+		};
+		2DA97BA36EF9EC5A45CDF00F /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				A75DDC1D039E2E8167A69F7E /* macOS */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		5DEB779868BCCB2E0B08DDE7 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				25D6095A0F9584720C4F930C /* BrainMac.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7D57AA60F2007820F4EA8DEE /* BrainMac */ = {
+			isa = PBXGroup;
+			children = (
+				F5644C9BFFABF683CF1C89AB /* AppIcon.icon */,
+				211830668D25BD3B54322B7B /* Assets.xcassets */,
+				5FF2095C7EAFE0ECAA71B54D /* BrainMac.entitlements */,
+				8E3EC32837F7FAEFA83D5C67 /* Info.plist */,
+				2855093A5F61FB8EB9754598 /* PrivacyInfo.xcprivacy */,
+				19A23D0BF613FEFF640B050F /* ThirdPartyNotices.txt */,
+			);
+			path = BrainMac;
+			sourceTree = "<group>";
+		};
+		EB17C35194F180936770813C = {
+			isa = PBXGroup;
+			children = (
+				268CCE546D910082ABAC8A23 /* BrainApp */,
+				7D57AA60F2007820F4EA8DEE /* BrainMac */,
+				2DA97BA36EF9EC5A45CDF00F /* Packages */,
+				5DEB779868BCCB2E0B08DDE7 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		56B8CAE8EE1C0860999F1E21 /* BrainMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 500EE4AAD7C4423A6AE75CD3 /* Build configuration list for PBXNativeTarget "BrainMac" */;
+			buildPhases = (
+				93E1DA18012AE2A10E5E0308 /* Embed verified offline Whisper model */,
+				5151B6AF8811FC004392CA7E /* Embed Chrome connection resources */,
+				367DF3CC2D5AE71FBC185453 /* Sources */,
+				1B4DDF47C866554B53FE6C02 /* Resources */,
+				93AF11BC1735C4FC2EC82A32 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BrainMac;
+			packageProductDependencies = (
+				BD706EEF074A45DD712906FA /* BrainCore */,
+				EA9F5A4B1AF97A6BF7A54EA4 /* BrainAppSupport */,
+			);
+			productName = BrainMac;
+			productReference = 25D6095A0F9584720C4F930C /* BrainMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0B88B41F28620BC9E56EB498 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					56B8CAE8EE1C0860999F1E21 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 5165C19C68D290BA04B23B15 /* Build configuration list for PBXProject "BrainMobile" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = EB17C35194F180936770813C;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				78D789E57C5E9D85F4E3F5E3 /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5DEB779868BCCB2E0B08DDE7 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				56B8CAE8EE1C0860999F1E21 /* BrainMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1B4DDF47C866554B53FE6C02 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F5D782260075FC9A043648F8 /* AppIcon.icon in Resources */,
+				58FBF305ECD8E89CBB26D1FB /* Assets.xcassets in Resources */,
+				CF3ECC7AA823908B547623C4 /* PrivacyInfo.xcprivacy in Resources */,
+				EC676E9336891BEDA4D2D761 /* ThirdPartyNotices.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5151B6AF8811FC004392CA7E /* Embed Chrome connection resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Chrome connection resources";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/scripts/embed-chrome-extension.sh\"";
+		};
+		93E1DA18012AE2A10E5E0308 /* Embed verified offline Whisper model */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed verified offline Whisper model";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/scripts/embed-whisper-model.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		367DF3CC2D5AE71FBC185453 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FB9C2C1D72F69509AEF6DEF1 /* BrainApp.swift in Sources */,
+				30BD43CBE5E1965609CDF078 /* InboxView.swift in Sources */,
+				8473365E77CB6EDE5EE34304 /* RecordingDisplaySize.swift in Sources */,
+				6DC2C2AE86CE20708640581B /* RecordingPanel.swift in Sources */,
+				24A501B3E924E726B36E98EC /* TranscriptionProblemReportView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		304CE92650521F77F5ADBF00 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CODE_SIGN_ENTITLEMENTS = BrainMac/BrainMac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 63;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BrainMac/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.5.36;
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios;
+				PRODUCT_NAME = Brain;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BRAIN_APP_STORE";
+			};
+			name = Debug;
+		};
+		626A1EDEDA53A82D9FB9D57A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 63;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.5.36;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Debug;
+		};
+		8A3BBDB2A4A44254525D4F7C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 63;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.5.36;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Release;
+		};
+		E7FFEF0000B722F8A7E12CBE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CODE_SIGN_ENTITLEMENTS = BrainMac/BrainMac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 63;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BrainMac/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.5.36;
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios;
+				PRODUCT_NAME = Brain;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BRAIN_APP_STORE";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		500EE4AAD7C4423A6AE75CD3 /* Build configuration list for PBXNativeTarget "BrainMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				304CE92650521F77F5ADBF00 /* Debug */,
+				E7FFEF0000B722F8A7E12CBE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5165C19C68D290BA04B23B15 /* Build configuration list for PBXProject "BrainMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				626A1EDEDA53A82D9FB9D57A /* Debug */,
+				8A3BBDB2A4A44254525D4F7C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		78D789E57C5E9D85F4E3F5E3 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BD706EEF074A45DD712906FA /* BrainCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BrainCore;
+		};
+		EA9F5A4B1AF97A6BF7A54EA4 /* BrainAppSupport */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BrainAppSupport;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 0B88B41F28620BC9E56EB498 /* Project object */;
+}

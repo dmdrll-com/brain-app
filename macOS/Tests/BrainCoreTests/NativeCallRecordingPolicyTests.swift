@@ -1,0 +1,66 @@
+import BrainCore
+import Foundation
+import Testing
+
+@Test func nativeCallStartsOnceAndStopsAfterSessionEnds() {
+    var policy = NativeCallRecordingPolicy()
+    let now = Date(timeIntervalSince1970: 100)
+    let call = NativeCallAudioSnapshot(input: [.zoom], output: [.zoom])
+    #expect(policy.update(audio: call, enabled: [.zoom], ready: true, canStart: true, at: now) == nil)
+    #expect(policy.update(audio: call, enabled: [.zoom], ready: true, canStart: true, at: now.addingTimeInterval(3)) == .start(.zoom))
+    // Muting the microphone leaves output IO alive and must not end the session.
+    let muted = NativeCallAudioSnapshot(output: [.zoom])
+    #expect(policy.update(audio: muted, enabled: [.zoom], ready: true, canStart: false, at: now.addingTimeInterval(20)) == nil)
+    #expect(policy.update(audio: .init(), enabled: [.zoom], ready: true, canStart: false, at: now.addingTimeInterval(21)) == nil)
+    #expect(policy.update(audio: .init(), enabled: [.zoom], ready: true, canStart: false, at: now.addingTimeInterval(29)) == .finish)
+    #expect(policy.suppressed.isEmpty)
+    #expect(policy.update(audio: call, enabled: [.zoom], ready: true, canStart: true, at: now.addingTimeInterval(30)) == nil)
+    #expect(policy.update(audio: call, enabled: [.zoom], ready: true, canStart: true, at: now.addingTimeInterval(33)) == .start(.zoom))
+}
+
+@Test func nativeCallManualStopAndRestartSuppression() {
+    let now = Date(timeIntervalSince1970: 100)
+    let call = NativeCallAudioSnapshot(input: [.faceTime], output: [.faceTime])
+    var policy = NativeCallRecordingPolicy()
+    _ = policy.update(audio: call, enabled: [.faceTime], ready: true, canStart: true, at: now)
+    _ = policy.update(audio: call, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(3))
+    policy.ownerStopped()
+    #expect(policy.update(audio: call, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(30)) == nil)
+    var restored = NativeCallRecordingPolicy(suppressed: policy.suppressed)
+    #expect(restored.update(audio: call, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(60)) == nil)
+    // A failed observation must not re-arm a manually stopped call.
+    _ = restored.update(audio: .init(), observationAvailable: false, enabled: [.faceTime], ready: false, canStart: true, at: now.addingTimeInterval(80))
+    #expect(restored.suppressed == [.faceTime])
+}
+
+@Test func nativeCallPrivacyAndConflictGates() {
+    let now = Date(timeIntervalSince1970: 100)
+    var policy = NativeCallRecordingPolicy()
+    let call = NativeCallAudioSnapshot(input: [.faceTime], output: [.faceTime])
+    #expect(policy.update(audio: call, enabled: [], ready: true, canStart: true, at: now) == nil)
+    #expect(policy.update(audio: call, enabled: [.faceTime], ready: false, canStart: true, at: now) == nil)
+    #expect(policy.update(audio: call, enabled: [.faceTime], ready: true, canStart: false, at: now) == nil)
+    let conflict = NativeCallAudioSnapshot(input: [.faceTime, .zoom], output: [.faceTime, .zoom])
+    #expect(policy.update(audio: conflict, enabled: [.faceTime, .zoom], ready: true, canStart: true, at: now) == nil)
+    _ = policy.update(audio: call, enabled: [.faceTime], ready: true, canStart: true, at: now)
+    #expect(policy.update(audio: call, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(3)) == .start(.faceTime))
+    #expect(policy.update(audio: call, enabled: [], ready: true, canStart: false, at: now.addingTimeInterval(4)) == .finish)
+    #expect(policy.update(audio: call, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(10)) == nil)
+    #expect(NativeCallApplication(bundleIdentifier: "com.apple.avconferenced") == nil)
+    #expect(NativeCallApplication(bundleIdentifier: "com.apple.FaceTime") == .faceTime)
+}
+
+@Test func sharedFaceTimeLinkAudioStaysUnattributed() {
+    let now = Date(timeIntervalSince1970: 100)
+    var policy = NativeCallRecordingPolicy()
+    let preview = NativeCallAudioSnapshot(faceTimeProcessPresent: true, unattributedSystemInput: true)
+    let joined = NativeCallAudioSnapshot(faceTimeProcessPresent: true,
+        unattributedSystemInput: true, unattributedSystemOutput: true)
+    #expect(preview.duplex.isEmpty && joined.duplex.isEmpty && joined.running.isEmpty)
+    #expect(preview.faceTimeDetectionDescription.contains("System microphone activity"))
+    #expect(joined.faceTimeDetectionDescription.contains("cannot confirm"))
+    #expect(policy.update(audio: preview, enabled: [.faceTime], ready: true, canStart: true, at: now) == nil)
+    #expect(policy.update(audio: joined, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(3)) == nil)
+    #expect(policy.update(audio: joined, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(30)) == nil)
+    #expect(policy.suppressed.isEmpty)
+}
