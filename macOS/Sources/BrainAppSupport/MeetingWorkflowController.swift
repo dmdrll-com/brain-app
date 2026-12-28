@@ -270,7 +270,7 @@ public final class MeetingWorkflowController: ObservableObject {
         let stateURL = packageURL.appendingPathComponent("processing-state.json")
         let state = (try? Data(contentsOf: stateURL)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         return TranscriptionProblemReportSource(record: record, packageURL: packageURL, appVersion: version,
-            model: transcriptionProvider?.identifier ?? (state?["model"] as? String) ?? "ggml-large-v3-q5_0.bin", language: state?["language"] as? String ?? "auto")
+            model: transcriptionProvider?.identifier ?? (state?["model"] as? String) ?? "Unknown", language: state?["language"] as? String ?? "auto")
     }
 
     public var isVaultConfigured: Bool { vaultRoot != nil }
@@ -931,8 +931,8 @@ public final class MeetingWorkflowController: ObservableObject {
         }
     }
 
-    private static func makeTranscriber(language: String, model: SpeechModel = .selected) throws -> LocalWhisperTranscriber {
-        LocalWhisperTranscriber(configuration: WhisperConfiguration(modelURL: try model.url(), language: language))
+    private static func makeTranscriber(language: String, model: SpeechModel = .selected) throws -> LocalTinyTranscriber {
+        LocalTinyTranscriber(configuration: LocalSpeechConfiguration(modelURL: try model.url(), language: language))
     }
 
     private static func defaultApplicationSupportRoot() -> URL {

@@ -1,7 +1,7 @@
 @testable import BrainAppSupport
 import Testing
 
-@Test("audio activity timeline rejects Whisper segments inside live-run digital silence")
+@Test("audio activity timeline rejects TinyASR segments inside live-run digital silence")
 func liveRunSilenceIsRejected() {
     let timeline = AudioActivityTimeline(
         silenceDetectionOutput: """

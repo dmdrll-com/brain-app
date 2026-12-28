@@ -77,9 +77,39 @@ private struct WatchReply: @unchecked Sendable {
 }
 
 extension PhoneWatchBridge {
+    private static let writer = DispatchQueue(label: "Brain.WatchMarkdown")
+
+    private func write(_ part: DictationPart, reply: WatchReply? = nil) {
+        Task { @MainActor in
+            guard let destination = try? RecordingDestinations.inboxFolder() else {
+                reply?.send(Data())
+                return
+            }
+            Self.writer.async {
+                do {
+                    let scoped = destination.scope?.startAccessingSecurityScopedResource() ?? false
+                    defer { if scoped { destination.scope?.stopAccessingSecurityScopedResource() } }
+                    try part.write(in: destination.folder)
+                    if let reply { reply.send(Data([1])) }
+                    else { WCSession.default.transferUserInfo(["written": part.key]) }
+                } catch { reply?.send(Data()) }
+            }
+        }
+    }
+
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let bytes = userInfo["dictation"] as? Data,
+              let part = try? JSONDecoder().decode(DictationPart.self, from: bytes) else { return }
+        write(part)
+    }
+
     func session(_ session: WCSession, didReceiveMessageData messageData: Data,
                  replyHandler: @escaping (Data) -> Void) {
         let reply = WatchReply(handler: replyHandler)
+        if let part = try? JSONDecoder().decode(DictationPart.self, from: messageData) {
+            write(part, reply: reply)
+            return
+        }
         Task { @MainActor in
             do {
                 if let note = try? JSONDecoder().decode(WatchTextNote.self, from: messageData) {

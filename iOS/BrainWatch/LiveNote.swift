@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import BrainCore
+import BrainMobileCore
 import SwiftUI
 import WatchConnectivity
 
@@ -16,13 +17,14 @@ private final class LiveInput: @unchecked Sendable {
         }
     }
 
-    @concurrent func recognize(rate: Double, language: String, update: @MainActor @Sendable (String) -> Void) async throws -> String {
+    @concurrent func recognize(rate: Double, language: String, update: @MainActor @Sendable (String, Bool) throws -> Void) async throws -> String {
         guard let url = Bundle.main.url(forResource: "en-ru-uk", withExtension: "tzf"),
               let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let target = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1),
               let converter = AVAudioConverter(from: source, to: target) else { throw TinyError.missing }
         let model = try TinyRecognizer(url: url, threads: 1)
-        let stream = try TinyRecognizer.Stream(owner: model, language: language)
+        var frames = 0
+        var stream = try TinyRecognizer.Stream(owner: model, language: language)
         var previous = ""
         for try await block in blocks.stream {
             guard !block.isEmpty else { continue }
@@ -38,7 +40,20 @@ private final class LiveInput: @unchecked Sendable {
             guard status != .error else { throw TinyError.decode }
             if output.frameLength == 0 { continue }
             let text = try stream.push(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
-            if previous != text { await update(text); previous = text }
+            frames += Int(output.frameLength)
+            // Prefer a pause after 15 s. Bound the live decoder even in continuous speech.
+            let quiet = frames >= 240000 && UnsafeBufferPointer(start: output.floatChannelData![0],
+                count: Int(output.frameLength)).allSatisfy { abs($0) < 0.008 }
+            if quiet || frames >= 480000 {
+                let result = try stream.finish()
+                try await update(result.isEmpty ? text : result, true)
+                stream = try TinyRecognizer.Stream(owner: model, language: language)
+                frames = 0
+                previous = ""
+            } else if previous != text {
+                try await update(text, false)
+                previous = text
+            }
         }
         return try stream.finish()
     }
@@ -57,31 +72,127 @@ private final class LiveInput: @unchecked Sendable {
 }
 
 @MainActor final class LiveNote: ObservableObject {
-    @Published var text = UserDefaults.standard.string(forKey: "watch.draft.text") ?? "" {
-        didSet { UserDefaults.standard.set(text, forKey: "watch.draft.text") }
-    }
+    static let shared = LiveNote()
+    private let bridge = WatchPhoneBridge()
+    private let queue = DictationQueue(root: URL.applicationSupportDirectory.appendingPathComponent("Dictation"))
+    private var id = UUID()
+    private var created = Date()
+    private var index = 0
+    private var current = ""
+    private var inFlight: String?
+    private var retry: Task<Void, Never>?
+    private var heartbeat: Task<Void, Never>?
+    private var ready = false
+    @Published var pending = 0
+    @Published var text = ""
     @Published var message = ""
     @Published var active = false
     @Published var finishing = false
-    @Published var sending = false
     private var engine: AVAudioEngine?
     private var input: LiveInput?
-    private var recording: MobileRecordingController { .shared }
+    func activate() {
+        guard !ready else { return }
+        do {
+            try queue.recover()
+            CaptureStatus.publish(false)
+            ready = true
+            bridge.activate()
+            flush()
+        } catch { message = "Could not restore draft. Check storage." }
+    }
+
+    func toggle() {
+        if active { stop(); return }
+        activate()
+        guard ready, !finishing else { return }
+        Task { await start(UserDefaults.standard.string(forKey: "watch.live.language") ?? "ru") }
+    }
+
+    private func persist(_ value: String, sealed: Bool, final: Bool = false) throws {
+        guard !value.isEmpty || (final && index > 0) else { return }
+        let part = DictationPart(id: id, created: created, index: index, text: value, final: final)
+        current = value
+        if !value.isEmpty { text = value }
+        try queue.save(part, sealed: sealed)
+        if sealed {
+            current = ""
+            index += 1
+            flush()
+        }
+    }
+
+    func received(_ key: String) {
+        do { try queue.acknowledge(key) }
+        catch { message = "Check watch storage"; return }
+        if key == inFlight { inFlight = nil }
+        flush()
+    }
+
+    private func enqueue(_ key: String, _ data: Data) {
+        let session = WCSession.default
+        guard session.activationState == .activated,
+              !session.outstandingUserInfoTransfers.contains(where: { $0.userInfo["key"] as? String == key }) else { return }
+        session.transferUserInfo(["dictation": data, "key": key])
+    }
+
+    func flush() {
+        guard ready else { return }
+        retry?.cancel()
+        do {
+            let files = try queue.pending()
+            pending = files.count
+            guard let first = files.first else {
+                if !active && message == "Waiting for iPhone" { message = "Saved to Inbox" }
+                return
+            }
+            retry = Task {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                flush()
+            }
+            let session = WCSession.default
+            guard session.activationState == .activated, inFlight == nil else { return }
+            if !session.isReachable {
+                for file in files.prefix(20) {
+                    enqueue(file.deletingPathExtension().lastPathComponent, try Data(contentsOf: file))
+                }
+                return
+            }
+            let data = try Data(contentsOf: first)
+            let key = first.deletingPathExtension().lastPathComponent
+            inFlight = key
+            session.sendMessageData(data) { reply in
+                Task { @MainActor in
+                    if reply == Data([1]) { self.received(key) }
+                    else if self.inFlight == key {
+                        self.inFlight = nil
+                        self.message = "Check Inbox access on iPhone"
+                    }
+                }
+            } errorHandler: { _ in
+                Task { @MainActor in
+                    guard self.inFlight == key else { return }
+                    self.inFlight = nil
+                    self.enqueue(key, data)
+                }
+            }
+        } catch { message = "Check watch storage" }
+    }
 
     func start(_ language: String) async {
-        guard !active, !finishing, text.isEmpty, !recording.isRecording, !recording.isStarting else { return }
+        guard !active, !finishing, ready else { return }
         active = true
-        recording.liveBusy = true
+        text = ""
+        current = ""
+        id = UUID()
+        created = Date()
+        index = 0
         message = "Starting…"
         defer {
             stop()
-            recording.liveBusy = false
             finishing = false
         }
         let audio = AVAudioSession.sharedInstance()
-        let granted = await withCheckedContinuation { c in
-            audio.requestRecordPermission { c.resume(returning: $0) }
-        }
+        let granted = await AVAudioApplication.requestRecordPermission()
         guard granted, active else { message = granted ? "" : "Microphone access needed"; return }
         do {
             try audio.setCategory(.record, mode: .default)
@@ -96,78 +207,98 @@ private final class LiveInput: @unchecked Sendable {
             self.engine = engine
             node.installTap(onBus: 0, bufferSize: 2048, format: nil, block: input.accept)
             try engine.start()
+            CaptureStatus.publish(true)
+            heartbeat = Task {
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(300)) } catch { break }
+                    CaptureStatus.publish(true)
+                }
+            }
             message = "Listening…"
-            UserDefaults.standard.set(UUID().uuidString, forKey: "watch.draft.id")
-            UserDefaults.standard.set(Date(), forKey: "watch.draft.date")
-            let result = try await input.recognize(rate: format.sampleRate, language: language) { [weak self] in self?.text = $0 }
-            if !result.isEmpty { text = result }
-            message = text.isEmpty ? "No speech detected" : "Saved on watch"
-        } catch { message = "Stopped. " + error.localizedDescription }
+            let result = try await input.recognize(rate: format.sampleRate, language: language) { value, seal in
+                try self.persist(value, sealed: seal)
+            }
+            try persist(result.isEmpty ? current : result, sealed: true, final: true)
+            message = index == 0 ? "No speech detected" : "Waiting for iPhone"
+        } catch {
+            do { try persist(current, sealed: true, final: true) }
+            catch { ready = false }
+            message = "Stopped. " + error.localizedDescription
+        }
     }
 
     func stop() {
         guard active else { return }
         active = false
         finishing = true
+        heartbeat?.cancel()
         engine?.stop()
+        CaptureStatus.publish(false)
         engine?.inputNode.removeTap(onBus: 0)
         engine = nil
         input?.blocks.continuation.finish()
         input = nil
     }
 
-    func send() {
-        let defaults = UserDefaults.standard
-        guard !active, !finishing, !sending, !text.isEmpty, WCSession.default.isReachable,
-              let id = UUID(uuidString: defaults.string(forKey: "watch.draft.id") ?? ""),
-              let created = defaults.object(forKey: "watch.draft.date") as? Date,
-              let data = try? JSONEncoder().encode(WatchTextNote(id: id, created: created, text: text)) else {
-            message = "Open Brain on iPhone and retry"; return
-        }
-        sending = true
-        WCSession.default.sendMessageData(data) { reply in
-            Task { @MainActor in
-                self.sending = false
-                if reply == Data([1]) { self.text = ""; self.message = "Saved to Inbox" }
-                else { self.message = "Check iPhone Inbox and retry" }
-            }
-        } errorHandler: { _ in
-            Task { @MainActor in self.sending = false; self.message = "Could not send. Retry." }
-        }
-    }
 }
 
 struct LiveNoteView: View {
-    @StateObject private var note = LiveNote()
+    @ObservedObject var note: LiveNote
     @AppStorage("watch.live.language") private var language = "ru"
-    @State private var confirm = false
-    @Environment(\.scenePhase) private var phase
+    @State private var inbox = false
+
+    @State private var languages = false
     var body: some View {
-        ScrollView {
-            VStack {
-                if note.active {
-                    Button("Stop", role: .destructive) { note.stop() }
-                } else if note.finishing { ProgressView() }
-                else if note.text.isEmpty {
+        ZStack {
+            Color.black
+            Button { note.toggle() } label: {
+                BrainRecordingMark(isRecording: note.active, maximumDiameter: 84)
+            }
+            .buttonStyle(.plain)
+            .disabled(note.finishing)
+            .accessibilityLabel(note.active ? Text("Stop") : Text("Start"))
+            .accessibilityIdentifier("brain.watch.recording.toggle")
+        }
+        .ignoresSafeArea()
+        .overlay(alignment: .topLeading) {
+            Button { inbox = true } label: {
+                Image(systemName: "tray").frame(width: 42, height: 38).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Inbox").disabled(note.active || note.finishing)
+        }
+        .overlay(alignment: .bottom) {
+            if note.active {
+                Text(note.text.isEmpty ? note.message : String(note.text.suffix(38)))
+                    .font(.caption2).lineLimit(2).multilineTextAlignment(.center)
+                    .padding(.horizontal, 12).allowsHitTesting(false)
+            } else {
+                Button { languages = true } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "gearshape")
+                        if note.pending > 0 { Text("↑ \(note.pending)") }
+                        else if !note.message.isEmpty { Text(note.message).lineLimit(1) }
+                    }.font(.caption2).frame(minWidth: 44, minHeight: 32)
+                }.buttonStyle(.plain).accessibilityLabel("Language and delivery")
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $languages) {
+            NavigationStack {
+                List {
                     Picker("Language", selection: $language) {
                         Text("Русский").tag("ru")
                         Text("English").tag("en")
                         Text("Українська").tag("uk")
                     }.pickerStyle(.navigationLink)
-                    Button("Start") { Task { await note.start(language) } }
-                    Text("TinyASR on Watch. Only text is saved.").font(.footnote)
-                } else {
-                    Button("Send to Inbox") { note.send() }.disabled(note.sending)
-                    Button("Discard", role: .destructive) { confirm = true }.disabled(note.sending)
+                    Text("TinyASR on Watch. Only text is saved.").font(.caption)
+                    if !note.message.isEmpty { Text(note.message) }
+                    if note.pending > 0 { Button("Pending: \(note.pending) · Retry") { note.flush() } }
                 }
-                Text(note.message).font(.caption)
-                Text(note.text).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.navigationTitle("Text only")
-        .onDisappear { note.stop() }
-        .onChange(of: phase) { _, value in if value == .background { note.stop() } }
-        .confirmationDialog("Discard text?", isPresented: $confirm) {
-            Button("Discard", role: .destructive) { note.text = ""; note.message = "" }
+        }
+        .sheet(isPresented: $inbox) { WatchNotes() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in note.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange)) { _ in
+            if note.active && note.message == "Listening…" { note.stop() }
         }
     }
 }

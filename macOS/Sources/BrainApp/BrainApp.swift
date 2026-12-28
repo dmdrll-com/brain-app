@@ -922,53 +922,12 @@ private enum BrainDistribution {
 
 private struct TranscriptionModelSection: View {
     let busy: Bool
-    @State private var choosing = false
-    @State private var loading = false
-    @State private var issue: String?
-    @State private var name = CustomWhisperModel().displayName
-
     var body: some View {
-        Section("Transcription model") {
-            SpeechCatalog(busy: busy || loading, custom: name)
-            Text("Import a trusted whisper.cpp GGML .bin file. Brain keeps a private copy on this device and processes recordings offline.")
-                .font(.caption).foregroundStyle(.secondary)
-            #if os(iOS)
-            Text("Use Tiny, Base or Small. Quantized models use less memory.").font(.caption)
-            #endif
-            if loading { ProgressView("Checking model…") }
-            Button("Import Whisper Model…") { choosing = true }
-                .accessibilityIdentifier("brain.model.import")
-                .disabled(busy || loading)
-            if name != nil {
-                Button("Remove Imported Model", role: .destructive) {
-                    do {
-                        let selected = SpeechModel.selected
-                        try CustomWhisperModel().reset()
-                        if selected == .custom { UserDefaults.standard.set("bundled", forKey: SpeechModel.key) }
-                        name = nil
-                        issue = nil
-                    } catch { issue = error.localizedDescription }
-                }.disabled(busy || loading)
-            }
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
-        }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
-            guard !busy else { issue = "Wait for recording and processing to finish."; return }
-            do {
-                let source = try result.get()
-                issue = nil
-                loading = true
-                Task {
-                    defer { loading = false }
-                    do {
-                        try await Task.detached(priority: .utility) {
-                            try CustomWhisperModel().install(from: source, validate: LocalWhisperTranscriber.validateModel)
-                        }.value
-                        UserDefaults.standard.set("custom", forKey: SpeechModel.key)
-                        name = CustomWhisperModel().displayName
-                    } catch { issue = error.localizedDescription }
-                }
-            } catch { issue = error.localizedDescription }
+        Section("Transcription") {
+            Text("Telegram TinyASR")
+            Text("Russian, English and Ukrainian. Recognition runs on this device.").font(.caption)
+            Link("GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain")!)
+            Link("Privacy and support", destination: URL(string: "https://brain.dmdrll.com/privacy")!)
         }
     }
 }

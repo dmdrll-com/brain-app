@@ -12,7 +12,6 @@ final class BrainMobileUITests: XCTestCase {
         guard row.exists else { throw XCTSkip("Synthetic fixture required") }
         row.tap()
         app.buttons["Re-transcribe as Copy"].tap()
-        app.buttons["Whisper Small"].tap()
         XCTAssertTrue(app.staticTexts["New transcript saved in Inbox. Original unchanged."].waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["Original fixture"].exists)
     }
@@ -44,7 +43,6 @@ final class BrainMobileUITests: XCTestCase {
         guard row.exists else { throw XCTSkip("Synthetic fixture required") }
         row.tap()
         app.buttons["Re-transcribe as Copy"].tap()
-        app.buttons["Parakeet Ultra"].tap()
         XCTAssertTrue(app.staticTexts["New transcript saved in Inbox. Original unchanged."].waitForExistence(timeout: 90))
         XCTAssertTrue(app.staticTexts["Original fixture"].exists)
     }

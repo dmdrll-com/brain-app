@@ -89,16 +89,20 @@ private struct PhoneRootView: View {
                 BrainRecordingFooter(startedAt: recording.isRecording ? recording.recordingStartedAt : nil) {
                     sheet = .settings
                 }
-                .overlay(alignment: .trailing) {
-                    Button {
-                        sheet = .inbox
-                    } label: {
-                        Label(inbox.items.isEmpty ? "Inbox" : "Inbox (\(inbox.items.count))", systemImage: "tray")
+            }
+            .overlay(alignment: .topTrailing) {
+                Button { sheet = .inbox } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "tray")
+                        if !inbox.items.isEmpty { Text(inbox.items.count.formatted()).monospacedDigit() }
                     }
-                    .padding(.trailing, 12)
-                    .frame(height: 44)
-                    .disabled(recording.isRecording || recording.isStarting)
+                    .frame(minWidth: 44, minHeight: 44)
                 }
+                .foregroundStyle(.white)
+                .accessibilityLabel("Inbox")
+                .accessibilityValue(inbox.items.count.formatted())
+                .padding(.trailing, 16)
+                .disabled(recording.isRecording || recording.isStarting)
             }
             .preferredColorScheme(.dark)
     }
@@ -247,11 +251,7 @@ private struct RecordingSettingsView: View {
                                     }
                                     if record.state == .complete {
                                         if let model = record.recognitionModel { Text(model).font(.caption) }
-                                        Menu("Re-transcribe as Copy") {
-                                            ForEach(SpeechModel.available) { model in
-                                                Button(model.title) { recording.retranscribeCopy(record.id, using: model) }
-                                            }
-                                        }
+                                        Button("Re-transcribe as Copy") { recording.retranscribeCopy(record.id, using: .tiny) }
                                             .buttonStyle(.borderedProminent)
                                             .disabled(recording.copyInProgress != nil || recording.isRecording)
                                         if let result = recording.copyResult[record.id] { Text(result).font(.caption) }
@@ -362,53 +362,12 @@ private struct RecordingSettingsView: View {
 
 private struct TranscriptionModelSection: View {
     let busy: Bool
-    @State private var choosing = false
-    @State private var loading = false
-    @State private var issue: String?
-    @State private var name = CustomWhisperModel().displayName
-
     var body: some View {
-        Section("Transcription model") {
-            SpeechCatalog(busy: busy || loading, custom: name)
-            Text("Import a trusted whisper.cpp GGML .bin file. Brain keeps a private copy on this device and processes recordings offline.")
-                .font(.caption).foregroundStyle(.secondary)
-            #if os(iOS)
-            Text("Use Tiny, Base or Small. Quantized models use less memory.").font(.caption)
-            #endif
-            if loading { ProgressView("Checking model…") }
-            Button("Import Whisper Model…") { choosing = true }
-                .accessibilityIdentifier("brain.model.import")
-                .disabled(busy || loading)
-            if name != nil {
-                Button("Remove Imported Model", role: .destructive) {
-                    do {
-                        let selected = SpeechModel.selected
-                        try CustomWhisperModel().reset()
-                        if selected == .custom { UserDefaults.standard.set("bundled", forKey: SpeechModel.key) }
-                        name = nil
-                        issue = nil
-                    } catch { issue = error.localizedDescription }
-                }.disabled(busy || loading)
-            }
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
-        }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
-            guard !busy else { issue = "Wait for recording and processing to finish."; return }
-            do {
-                let source = try result.get()
-                issue = nil
-                loading = true
-                Task {
-                    defer { loading = false }
-                    do {
-                        try await Task.detached(priority: .utility) {
-                            try CustomWhisperModel().install(from: source, validate: OfflineRecordingTranscriber.validateModel)
-                        }.value
-                        UserDefaults.standard.set("custom", forKey: SpeechModel.key)
-                        name = CustomWhisperModel().displayName
-                    } catch { issue = error.localizedDescription }
-                }
-            } catch { issue = error.localizedDescription }
+        Section("Transcription") {
+            Text("Telegram TinyASR")
+            Text("Russian, English and Ukrainian. Recognition runs on this device.").font(.caption)
+            Link("GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain")!)
+            Link("Privacy and support", destination: URL(string: "https://brain.dmdrll.com/privacy")!)
         }
     }
 }

@@ -10,7 +10,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     MARKETING_VERSION: "0.5.37"
-    CURRENT_PROJECT_VERSION: "64"
+    CURRENT_PROJECT_VERSION: "66"
     CODE_SIGN_STYLE: Automatic
 packages:
   BrainPackage:
@@ -34,9 +34,6 @@ targets:
       - path: BrainMac/ThirdPartyNotices.txt
         buildPhase: resources
     preBuildScripts:
-      - name: Embed verified offline Whisper model
-        script: "\"${SRCROOT}/scripts/embed-whisper-model.sh\""
-        basedOnDependencyAnalysis: false
       - name: Embed Chrome connection resources
         script: "\"${SRCROOT}/scripts/embed-chrome-extension.sh\""
         basedOnDependencyAnalysis: false
@@ -62,7 +59,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios
         PRODUCT_NAME: Brain
         MARKETING_VERSION: "0.5.37"
-        CURRENT_PROJECT_VERSION: "64"
+        CURRENT_PROJECT_VERSION: "66"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: BrainMac/BrainMac.entitlements
         ENABLE_APP_SANDBOX: YES

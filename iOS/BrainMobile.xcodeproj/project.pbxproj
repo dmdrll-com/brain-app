@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		02FEC122E31ABEFF72B33BB1 /* PhoneWatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 350020B7ACEA3FFD13768C4D /* PhoneWatchBridge.swift */; };
+		04DD714F048A2267B9F06CE7 /* CaptureStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B6B1779236106AD4F362A9 /* CaptureStatus.swift */; };
 		0DC46E9284176DACB3054206 /* NoteTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34D8C9176215FB18097BD891 /* NoteTransfer.swift */; };
 		0EC419ED1DE20BA8EA129AD6 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AF2902C44B2483561336D921 /* LICENSE */; };
 		136B313840DBF3D9917F6604 /* tinylid.bin in Resources */ = {isa = PBXBuildFile; fileRef = 0A84359C793C89107CDD701E /* tinylid.bin */; };
@@ -33,11 +34,11 @@
 		7E9FB003FA9F23A1D99EFF19 /* BrainCore in Frameworks */ = {isa = PBXBuildFile; productRef = CEC938C6CD29FFE3A7B9148C /* BrainCore */; };
 		80B56DEB08817850FD723710 /* FiledNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49FC3470D13959F3AC29CFE6 /* FiledNotesView.swift */; };
 		84C6957859EBCF2D8FEED0FA /* en-ru-uk.tzf in Resources */ = {isa = PBXBuildFile; fileRef = A318B8584E5E1091A01B1F77 /* en-ru-uk.tzf */; };
+		852611BB21B731FDC990A2E8 /* CaptureStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B6B1779236106AD4F362A9 /* CaptureStatus.swift */; };
 		91A3BD18EF2391EB8F2BB4F6 /* LiveNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = B507D079F4108F64571A140B /* LiveNote.swift */; };
 		91D2D568A5521FF8AA1DDD41 /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = 19A23D0BF613FEFF640B050F /* ThirdPartyNotices.txt */; };
 		95CF36455A1EF1738E964D94 /* MobileCrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C825EF9B16A2D264C9573A2 /* MobileCrashReporting.swift */; };
 		98584E25CDD8D94428DB44C3 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AF2902C44B2483561336D921 /* LICENSE */; };
-		986A886469EA86C978A3A390 /* MobileRecordingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A5FCFD1BDBB4F09F0693A6 /* MobileRecordingController.swift */; };
 		A3B3DFC6008ECCC12E6C2B98 /* MobileAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 172D355CA46D011E49777627 /* MobileAppIntents.swift */; };
 		A554C0722487576FAC285A52 /* BrainMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = 92412C11F3CD47FE30A813E8 /* BrainMobileCore */; };
 		A66658F06BBD9BBE93D81C51 /* silero_vad.onnx in Resources */ = {isa = PBXBuildFile; fileRef = BA3A2D8FBBEF54366E7D2599 /* silero_vad.onnx */; };
@@ -142,6 +143,7 @@
 		7A729C9CF87D949FA934C4A5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		99BAF5CB3C3029D6969E0698 /* BrainWatchUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BrainWatchUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9ED6A5856097219CF8874427 /* BrainWatchWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainWatchWidget.swift; sourceTree = "<group>"; };
+		A2B6B1779236106AD4F362A9 /* CaptureStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureStatus.swift; sourceTree = "<group>"; };
 		A318B8584E5E1091A01B1F77 /* en-ru-uk.tzf */ = {isa = PBXFileReference; path = "en-ru-uk.tzf"; sourceTree = "<group>"; };
 		ABCE5C9541BA0499D88E9013 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 		AD1D2C7215C2A4C64BC296A9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -240,6 +242,14 @@
 				6DC1D4821D202E0BBB3C3AFC /* PrivacyInfo.xcprivacy */,
 			);
 			path = BrainPhone;
+			sourceTree = "<group>";
+		};
+		4C3BBCDFD580EB8810110FEC /* WatchShared */ = {
+			isa = PBXGroup;
+			children = (
+				A2B6B1779236106AD4F362A9 /* CaptureStatus.swift */,
+			);
+			path = WatchShared;
 			sourceTree = "<group>";
 		};
 		523EE84D17ECCE5948059573 /* Nunito */ = {
@@ -347,6 +357,7 @@
 				B3332A0535ECF20E357D421E /* models */,
 				523EE84D17ECCE5948059573 /* Nunito */,
 				2DA97BA36EF9EC5A45CDF00F /* Packages */,
+				4C3BBCDFD580EB8810110FEC /* WatchShared */,
 				5DEB779868BCCB2E0B08DDE7 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -436,7 +447,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 889676D55FC03E30EF1F6481 /* Build configuration list for PBXNativeTarget "BrainMobile" */;
 			buildPhases = (
-				73623FEE9CB4805822C42562 /* Embed verified offline Whisper model */,
 				1DEBF0A974244B9DC5C9F706 /* Sources */,
 				99691F7543E5442BDF7995F9 /* Resources */,
 				D806F1FF4357A531EB8B922A /* Frameworks */,
@@ -576,28 +586,6 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
-/* Begin PBXShellScriptBuildPhase section */
-		73623FEE9CB4805822C42562 /* Embed verified offline Whisper model */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			name = "Embed verified offline Whisper model";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${SRCROOT}/scripts/embed-whisper-model.sh\"";
-		};
-/* End PBXShellScriptBuildPhase section */
-
 /* Begin PBXSourcesBuildPhase section */
 		1DEBF0A974244B9DC5C9F706 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -648,6 +636,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3145C4D4173EE8AC3E296115 /* BrainWatchWidget.swift in Sources */,
+				04DD714F048A2267B9F06CE7 /* CaptureStatus.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -657,10 +646,10 @@
 			files = (
 				7DBE9FC98515B8475B3E6EAB /* BrainRecordingMark.swift in Sources */,
 				2894AFABC0D22F8D823ACA80 /* BrainWatchApp.swift in Sources */,
+				852611BB21B731FDC990A2E8 /* CaptureStatus.swift in Sources */,
 				91A3BD18EF2391EB8F2BB4F6 /* LiveNote.swift in Sources */,
 				B051AA403FCC1007E3B294EB /* MobileAppIntents.swift in Sources */,
 				CA41A8B82155C336AE3B1C78 /* MobileCrashReporting.swift in Sources */,
-				986A886469EA86C978A3A390 /* MobileRecordingController.swift in Sources */,
 				AA72845E5E3AB29CAAA8815C /* NoteTransfer.swift in Sources */,
 				69A02209206B9A908482E16D /* WatchPhoneBridge.swift in Sources */,
 			);
@@ -753,6 +742,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				BRAIN_STATUS_GROUP = org.example.brain.ios.watchkitapp.status;
+				CODE_SIGN_ENTITLEMENTS = WatchShared/Status.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BrainWatch/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios.watchkitapp;
@@ -871,7 +862,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 67;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -955,7 +946,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 67;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -986,6 +977,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				BRAIN_STATUS_GROUP = org.example.brain.ios.watchkitapp.status;
+				CODE_SIGN_ENTITLEMENTS = WatchShared/Status.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BrainWatchWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1007,6 +1000,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				BRAIN_STATUS_GROUP = org.example.brain.ios.watchkitapp.status;
+				CODE_SIGN_ENTITLEMENTS = WatchShared/Status.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BrainWatchWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1028,6 +1023,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				BRAIN_STATUS_GROUP = org.example.brain.ios.watchkitapp.status;
+				CODE_SIGN_ENTITLEMENTS = WatchShared/Status.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BrainWatch/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios.watchkitapp;

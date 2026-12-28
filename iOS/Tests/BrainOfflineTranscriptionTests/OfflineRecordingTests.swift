@@ -23,10 +23,10 @@ func completedRecordingCheckpoint() async throws {
     buffer.frameLength = 16
     for index in 0..<16 { buffer.floatChannelData![0][index] = 0 }
     do { let file = try AVAudioFile(forWriting: audio, settings: format.settings); try file.write(from: buffer) }
-    let model = root.appendingPathComponent("ggml-base-q5_1.bin")
+    let model = root.appendingPathComponent("en-ru-uk.tzf")
     try Data().write(to: model) // never opened: the completed checkpoint avoids inference
     let checkpoint = root.appendingPathComponent("progress.json")
-    let progress = Data(#"{"totalFrames":16,"nextFrame":16,"parts":["Fixture note"]}"#.utf8)
+    let progress = Data(#"{"modelID":"en-ru-uk.tzf","totalFrames":16,"nextFrame":16,"parts":["Fixture note"]}"#.utf8)
     try progress.write(to: checkpoint)
     let worker = OfflineRecordingTranscriber()
     let result = try await worker.transcribe(audio: audio, model: model, checkpoint: checkpoint)

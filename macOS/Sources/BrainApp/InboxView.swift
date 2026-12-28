@@ -148,16 +148,8 @@ struct InboxView: View {
                             if let rawID = item.brainID {
                                 let id = MeetingID(rawValue: rawID)
                                 Menu("Re-transcribe as Copy…") {
-                                    ForEach(SpeechModel.available) { model in
-                                        if model == .ultra {
-                                            Button("Parakeet Ultra · Auto") { copy(id, .automatic, model) }
-                                        } else {
-                                            Menu(model.title) {
-                                                ForEach(TranscriptionLanguage.allCases, id: \.self) { language in
-                                                    Button(language.displayName) { copy(id, language, model) }
-                                                }
-                                            }
-                                        }
+                                    ForEach(TranscriptionLanguage.allCases, id: \.self) { language in
+                                        Button(language.displayName) { copy(id, language, .tiny) }
                                     }
                                 }.disabled(recordings.hasPendingWork)
                                 if let message = recordings.copyMessage { Text(message).font(.caption) }

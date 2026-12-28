@@ -122,7 +122,7 @@ func extractiveSummaryIsEvidenceLinked() async throws {
     #expect(record.synthesis?.insights.allSatisfy { $0.citations.first?.segmentIDs == [segment.id] } == true)
 }
 
-@Test("adjacent Whisper segments form one complete cited decision")
+@Test("adjacent TinyASR segments form one complete cited decision")
 func splitDecisionIsReassembled() async throws {
     let firstID = UUID(uuidString: "00000000-0000-0000-0000-000000000043")!
     let secondID = UUID(uuidString: "00000000-0000-0000-0000-000000000044")!

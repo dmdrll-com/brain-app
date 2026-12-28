@@ -14,15 +14,15 @@ func microphoneUnavailableWithoutInputDevice() async {
     #expect(decision == .unavailable("No microphone input is available; only system audio will be attempted."))
 }
 
-private let whisperModel = URL(fileURLWithPath: #filePath)
+private let tinyModel = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
     .deletingLastPathComponent()
-    .appendingPathComponent(".build/whisper-assets/ggml-large-v3-q5_0.bin")
+    .appendingPathComponent("../TinyASR/.tinyasr/models/en-ru-uk.tzf")
 
 @Test(
     "real local Russian audio becomes transcript, cited summary, and a reviewed Brain note",
-    .enabled(if: FileManager.default.fileExists(atPath: whisperModel.path))
+    .enabled(if: FileManager.default.fileExists(atPath: tinyModel.path))
 )
 @MainActor
 func localRussianMeetingPipeline() async throws {
@@ -58,8 +58,8 @@ func localRussianMeetingPipeline() async throws {
     try store.save(record, packageURL: packageURL)
 
     let originalEvidence = record.audioEvidence
-    let transcriber = LocalWhisperTranscriber(configuration: WhisperConfiguration(
-        modelURL: whisperModel,
+    let transcriber = LocalTinyTranscriber(configuration: LocalSpeechConfiguration(
+        modelURL: tinyModel,
         language: TranscriptionLanguage.automatic.rawValue
     ))
     var processingFinished = false
@@ -138,10 +138,10 @@ func failedLocalTranscriptionPreservesEvidence() async throws {
     try store.save(record, packageURL: packageURL)
 
     let missingModel = root.appendingPathComponent("missing-model.bin")
-    let transcriber = LocalWhisperTranscriber(configuration: WhisperConfiguration(
+    let transcriber = LocalTinyTranscriber(configuration: LocalSpeechConfiguration(
         modelURL: missingModel
     ))
-    await #expect(throws: LocalWhisperError.runtimeMissing(missingModel.lastPathComponent)) {
+    await #expect(throws: LocalSpeechError.runtimeMissing(missingModel.lastPathComponent)) {
         _ = try await transcriber.transcribe(record: record, packageURL: packageURL)
     }
 
@@ -151,7 +151,7 @@ func failedLocalTranscriptionPreservesEvidence() async throws {
     #expect(try Data(contentsOf: evidenceURL) == evidenceData)
 }
 
-@Test("transcription language choices map to explicit whisper arguments")
+@Test("transcription language choices map to explicit tiny arguments")
 func transcriptionLanguageArguments() {
     #expect(TranscriptionLanguage.automatic.rawValue == "auto")
     #expect(TranscriptionLanguage.russian.rawValue == "ru")
@@ -203,22 +203,8 @@ private func run(_ executable: String, _ arguments: [String]) throws {
     process.waitUntilExit()
     guard process.terminationStatus == 0 else {
         let message = String(data: output, encoding: .utf8) ?? "exit \(process.terminationStatus)"
-        throw LocalWhisperError.commandFailed(message)
+        throw LocalSpeechError.commandFailed(message)
     }
-}
-
-@Test("Downloaded Parakeet processes an offline recording with time offsets",
-      .enabled(if: ProcessInfo.processInfo.environment["BRAIN_ULTRA_FIXTURE"] != nil))
-func localUltraPipeline() async throws {
-    let fixture = try #require(ProcessInfo.processInfo.environment["BRAIN_ULTRA_FIXTURE"])
-    let root = URL(fileURLWithPath: fixture)
-    let url = root.appendingPathComponent(SpeechModel.ultraFile)
-    try SpeechModel.verify(url)
-    let provider = LocalWhisperTranscriber(configuration: WhisperConfiguration(modelURL: url))
-    let record = MeetingRecord(id: MeetingID(rawValue: UUID()), title: "Fixture", startedAt: Date(),
-        audioEvidence: [AudioEvidence(channel: .microphone, relativePath: "qa59.aiff", startTime: 2, endTime: 9)])
-    let transcript = try await provider.transcribe(record: record, packageURL: root)
-    #expect(transcript.contains { $0.text.lowercased().contains("пятниц") && $0.startTime >= 2 })
 }
 
 @Test("Bundled TinyASR processes an offline recording with time offsets",
@@ -228,7 +214,7 @@ func localTinyPipeline() async throws {
     let root = URL(fileURLWithPath: fixture)
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("TinyASR/.tinyasr/models/en-ru-uk.tzf")
-    let provider = LocalWhisperTranscriber(configuration: WhisperConfiguration(modelURL: url))
+    let provider = LocalTinyTranscriber(configuration: LocalSpeechConfiguration(modelURL: url))
     let record = MeetingRecord(id: MeetingID(rawValue: UUID()), title: "Fixture", startedAt: Date(),
         audioEvidence: [AudioEvidence(channel: .microphone, relativePath: "qa59.aiff", startTime: 2, endTime: 9)])
     let transcript = try await provider.transcribe(record: record, packageURL: root)

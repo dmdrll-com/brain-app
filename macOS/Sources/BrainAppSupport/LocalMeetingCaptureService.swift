@@ -370,7 +370,7 @@ private final class AudioSampleWriter: @unchecked Sendable {
                 return nil
             }
             guard writer.status == .writing else {
-                throw writer.error ?? failure ?? LocalWhisperError.malformedOutput
+                throw writer.error ?? failure ?? LocalSpeechError.malformedOutput
             }
             finishing = true
             input.markAsFinished()
@@ -381,7 +381,7 @@ private final class AudioSampleWriter: @unchecked Sendable {
     private func configure(using sampleBuffer: CMSampleBuffer) throws {
         guard let description = CMSampleBufferGetFormatDescription(sampleBuffer),
               let streamDescription = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else {
-            throw LocalWhisperError.malformedOutput
+            throw LocalSpeechError.malformedOutput
         }
         try? FileManager.default.removeItem(at: outputURL)
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: .m4a)
@@ -393,9 +393,9 @@ private final class AudioSampleWriter: @unchecked Sendable {
         ]
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings, sourceFormatHint: description)
         input.expectsMediaDataInRealTime = true
-        guard writer.canAdd(input) else { throw LocalWhisperError.malformedOutput }
+        guard writer.canAdd(input) else { throw LocalSpeechError.malformedOutput }
         writer.add(input)
-        guard writer.startWriting() else { throw writer.error ?? LocalWhisperError.malformedOutput }
+        guard writer.startWriting() else { throw writer.error ?? LocalSpeechError.malformedOutput }
         let start = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         writer.startSession(atSourceTime: start)
         self.writer = writer

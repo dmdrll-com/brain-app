@@ -32,7 +32,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Brain records audio only after Start, until Stop, and transcribes it locally.</string>
+	<string>Brain transcribes speech on your watch while dictating. Only text is saved and sent to your iPhone.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
