@@ -68,5 +68,8 @@ public enum RecordingExportWriter {
         let proposal = BrainChangeProposal(relativePath: path, markdown: markdown, approvalKey: id.description)
         let preview = try publisher.preview(proposal)
         try publisher.publish(preview, approvedKey: proposal.approvalKey)
+        #if BRAIN_SYNC_LAB
+        LabPublication.emit(id.rawValue, record.startedAt, "iphone", markdown)
+        #endif
     }
 }

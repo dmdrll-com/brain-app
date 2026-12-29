@@ -56,6 +56,9 @@ public struct DictationPart: Codable, Sendable, Equatable {
                 if final { body += "\n\n*Telegram TinyASR · Apple Watch · Text only*" }
                 body += "\n\n" + prefix + String(index) + " -->\n"
                 try Data(body.utf8).write(to: url, options: exists ? .atomic : .withoutOverwriting)
+            #if BRAIN_SYNC_LAB
+                LabPublication.emit(id, created, "watch", body, part: index)
+            #endif
             } catch { failure = error }
         }
         if let error = coordination { throw error }

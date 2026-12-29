@@ -118,6 +118,9 @@ struct TranscriptNoteFile {
                 ? try String(contentsOf: deletedCopyURL, encoding: .utf8) : BrainDraftRenderer.render(record)
             try markdown.write(to: file, atomically: true, encoding: .utf8)
             try remember(file)
+            #if BRAIN_SYNC_LAB
+            LabPublication.emit(record.id.rawValue, record.startedAt, "mac", markdown)
+            #endif
             return file
         }
     }
@@ -130,8 +133,12 @@ struct TranscriptNoteFile {
                     throw CocoaError(.fileWriteFileExists)
                 }
             }
-            try BrainDraftRenderer.render(record).write(to: file, atomically: true, encoding: .utf8)
+            let markdown = BrainDraftRenderer.render(record)
+            try markdown.write(to: file, atomically: true, encoding: .utf8)
             try remember(file)
+            #if BRAIN_SYNC_LAB
+            LabPublication.emit(record.id.rawValue, record.startedAt, "mac", markdown)
+            #endif
             return file
         }
     }
@@ -159,6 +166,9 @@ struct TranscriptNoteFile {
                 }
                 throw error
             }
+            #if BRAIN_SYNC_LAB
+            LabPublication.emit(record.id.rawValue, record.startedAt, "mac", "", deleted: true)
+            #endif
         }
     }
 
