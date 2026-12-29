@@ -31,6 +31,22 @@ private struct Write: Codable {
     let base: Int
     let deleted, imported: Bool
 }
+struct SyncStatus: Decodable, Sendable {
+    struct Grant: Decodable, Sendable, Identifiable {
+        let id, client, collections: String
+        let revoked: Int
+        let expires, cutoff: Int64?
+    }
+    struct Activity: Decodable, Sendable {
+        let grant_id, tool: String
+        let at_ms: Int64
+    }
+    let enabled: Int
+    let product, status: String?
+    let until_ms: Int64
+    let connections: [Grant]
+    let history: [Activity]
+}
 private struct Journal: Codable {
     var selected = Set<String>()
     var notes = [String:Replica]()
@@ -236,6 +252,39 @@ actor SyncClient {
         request.httpBody = try JSONEncoder().encode(value)
         let (data,response) = try await session.data(for:request)
         return (data,(response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+    var selected: Set<String> { state.selected }
+    var knownIDs: Set<String> { Set(state.notes.keys) }
+    private func checked<T:Encodable>(_ path:String, _ value:T) async throws -> Data {
+        let (bytes,status) = try await post(path,value)
+        guard status == 200 else { throw SyncFailure.rejected(status) }
+        return bytes
+    }
+    func status() async throws -> SyncStatus {
+        let data = try await checked("status",[String:String]())
+        return try JSONDecoder().decode(SyncStatus.self,from:data)
+    }
+    func configure(_ collections:Set<String>) async throws {
+        guard !busy else { throw SyncFailure.busy }
+        if collections.isEmpty { try select([]) }
+        busy = true
+        do { _ = try await checked("sync",["enabled":!collections.isEmpty]) }
+        catch { busy = false; throw error }
+        busy = false
+        if !collections.isEmpty { try select(collections) }
+    }
+    func revoke(_ id:String) async throws {
+        _ = try await checked("revoke",["id":id])
+    }
+    func eraseCloud() async throws {
+        try select([])
+        busy = true
+        defer { busy = false }
+        _ = try await checked("delete-cloud",["confirm":true])
+        var next = state
+        next.pending = []
+        next.conflicts = [:]
+        try commit(next)
     }
     func sync(simulateLostAck:Bool = false) async throws {
         guard !busy else { throw SyncFailure.busy }
