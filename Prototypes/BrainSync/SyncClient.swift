@@ -65,6 +65,58 @@ private final class LocalTLS: NSObject, URLSessionTaskDelegate {
     }
 }
 
+// A journal key belongs to one account and cloud generation on this device.
+// Never overwrite a missing or inaccessible key while a journal exists.
+struct JournalKeychain {
+    enum Failure: Error { case unavailable(OSStatus), invalidKey, missingKey }
+
+    private let account: UUID
+    private let epoch: Int
+
+    init(account: UUID, epoch: Int) {
+        self.account = account
+        self.epoch = epoch
+    }
+
+    private var query: [String: Any] {
+        var attributes: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.dmdrll.brain.sync.lab.journal.v1",
+            kSecAttrAccount as String: "\(account.uuidString.lowercased())/\(epoch)",
+            kSecAttrSynchronizable as String: false
+        ]
+        #if os(macOS)
+        attributes[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return attributes
+    }
+
+    private func read() throws -> Data? {
+        var search = query
+        search[kSecReturnData as String] = true
+        search[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(search as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw Failure.unavailable(status) }
+        guard let bytes = result as? Data, bytes.count == 32 else { throw Failure.invalidKey }
+        return bytes
+    }
+
+    func load(existingJournal: Bool) throws -> Data {
+        if let key = try read() { return key }
+        guard !existingJournal else { throw Failure.missingKey }
+        let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        var item = query
+        item[kSecValueData as String] = key
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem, let concurrent = try read() { return concurrent }
+        guard status == errSecSuccess else { throw Failure.unavailable(status) }
+        return key
+    }
+}
+
 actor SyncClient {
     private let file, origin: URL
     private let key: SymmetricKey
@@ -74,10 +126,17 @@ actor SyncClient {
     private var state: Journal
     private var busy = false
 
-    init(file: URL, account: UUID, epoch: Int, key: Data, origin: URL, token: String, certificate: Data) throws {
+    init(file: URL, account: UUID, epoch: Int, key injectedKey: Data? = nil, origin: URL, token: String, certificate: Data) throws {
         guard ProcessInfo.processInfo.environment["BRAIN_SYNC_LAB"] == "synthetic",
               origin.scheme == "https", origin.host == "127.0.0.1", origin.port != nil,
-              key.count == 32 else { throw SyncFailure.invalid }
+              epoch >= 0, file.isFileURL else { throw SyncFailure.invalid }
+        let exists: Bool
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath:file.path)
+            exists = true
+        } catch CocoaError.fileReadNoSuchFile { exists = false }
+        let key = try injectedKey ?? JournalKeychain(account:account,epoch:epoch).load(existingJournal:exists)
+        guard key.count == 32 else { throw SyncFailure.invalid }
         self.file = file
         self.origin = origin
         self.token = token
@@ -88,7 +147,7 @@ actor SyncClient {
         config.httpShouldSetCookies = false
         config.urlCache = nil
         session = URLSession(configuration:config, delegate:LocalTLS(certificate), delegateQueue:nil)
-        if FileManager.default.fileExists(atPath:file.path) {
+        if exists {
             let box = try AES.GCM.SealedBox(combined:Data(contentsOf:file))
             state = try JSONDecoder().decode(Journal.self, from:AES.GCM.open(box,using:self.key,authenticating:context))
         } else { state = Journal() }
@@ -106,8 +165,8 @@ actor SyncClient {
         var next = state
         next.selected = collections
         next.cursor = 0
-        next.pending.removeAll { !collections.contains($0.collection) }
-        next.conflicts = next.conflicts.filter { collections.contains($0.value.collection) }
+        // A deselected collection stays local. Resume only after explicit reselection.
+        // Dropping pending operations here would also invalidate the next base version.
         try commit(next)
     }
     func note(_ id:String) -> Replica? { state.notes[id] }
@@ -184,7 +243,7 @@ actor SyncClient {
         busy = true
         defer { busy = false }
         let decoder = JSONDecoder()
-        while let write = state.pending.first(where:{state.conflicts[$0.id] == nil}) {
+        while let write = state.pending.first(where:{state.selected.contains($0.collection) && state.conflicts[$0.id] == nil}) {
             let (data,status) = try await post("put",write)
             var next = state
             if status == 409, let remote = try decoder.decode(Collision.self,from:data).current {
