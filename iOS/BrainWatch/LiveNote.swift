@@ -14,7 +14,7 @@ private final class LiveInput: @unchecked Sendable {
     let captured = Atomic<UInt32>(0)
     let buffers = Atomic<UInt32>(0)
     // Allow a bounded startup backlog while the model loads after activating the mic.
-    let blocks = AsyncThrowingStream<[Float], Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
+    let blocks = AsyncThrowingStream<([Float], Date), Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
     func accept(_ buffer: AVAudioPCMBuffer, _: AVAudioTime) {
         guard buffer.frameLength > 0 else { return }
         guard buffer.format.channelCount > 0, let samples = buffer.floatChannelData?[0] else {
@@ -23,7 +23,7 @@ private final class LiveInput: @unchecked Sendable {
         }
         captured.wrappingAdd(buffer.frameLength, ordering: .relaxed)
         buffers.wrappingAdd(1, ordering: .relaxed)
-        if case .dropped = blocks.continuation.yield(Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))) {
+        if case .dropped = blocks.continuation.yield((Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength))), Date())) {
             blocks.continuation.finish(throwing: TinyError.decode)
         }
     }
@@ -34,7 +34,7 @@ private final class LiveInput: @unchecked Sendable {
     }
 
     @concurrent func recognize(model: sending TinyRecognizer, rate: Double, language: String, allDay: Bool,
-                               update: @MainActor @Sendable (String, Bool) throws -> Void) async throws -> String {
+                               update: @MainActor @Sendable (String, Bool, Date, Date) throws -> Void) async throws -> (String, Date?, Date?) {
         guard rate.isFinite, rate > 0,
               let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let target = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1),
@@ -43,7 +43,9 @@ private final class LiveInput: @unchecked Sendable {
         var stream: TinyRecognizer.Stream?
         var gate = AllDayGate()
         var previous = ""
-        for try await block in blocks.stream {
+        var start: Date?
+        var end: Date?
+        for try await (block, time) in blocks.stream {
             guard !block.isEmpty else { continue }
             let count = AVAudioFrameCount(block.count)
             let capacity = AVAudioFrameCount(ceil(Double(count) * 16000 / rate)) + 256
@@ -59,7 +61,11 @@ private final class LiveInput: @unchecked Sendable {
             let samples = UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength))
             let block = allDay ? gate.process(samples) : (pcm: Array(samples), close: false)
             guard !block.pcm.isEmpty else { continue }
-            if stream == nil { stream = try TinyRecognizer.Stream(owner: model, language: language) }
+            if stream == nil {
+                stream = try TinyRecognizer.Stream(owner: model, language: language)
+                start = time.addingTimeInterval(-Double(block.pcm.count) / 16000)
+            }
+            end = time
             guard let decoder = stream else { throw TinyError.decode }
             let text = try block.pcm.withUnsafeBufferPointer { try decoder.push($0) }
             decoded.wrappingAdd(UInt32(block.pcm.count), ordering: .relaxed)
@@ -67,16 +73,18 @@ private final class LiveInput: @unchecked Sendable {
             let quiet = frames >= 240000 && samples.allSatisfy { abs($0) < 0.008 }
             if block.close || quiet || frames >= 480000 {
                 let result = try decoder.finish()
-                try await update(result.isEmpty ? (text.isEmpty ? previous : text) : result, true)
+                try await update(result.isEmpty ? (text.isEmpty ? previous : text) : result, true, start ?? time, time)
                 stream = nil
+                start = nil
+                end = nil
                 frames = 0
                 previous = ""
             } else if !text.isEmpty && previous != text {
-                try await update(text, false)
+                try await update(text, false, start ?? time, time)
                 previous = text
             }
         }
-        return try stream?.finish() ?? ""
+        return (try stream?.finish() ?? "", start, end)
     }
 
     private final class Supply: @unchecked Sendable {
@@ -99,6 +107,11 @@ private final class LiveInput: @unchecked Sendable {
     private var created = Date()
     private var index = 0
     private var current = ""
+    private var phraseStart: Date?
+    private var phraseEnd: Date?
+    private let archive = SessionArchive()
+    @Published private(set) var previous: [SessionReport] = []
+    private let reportCheckpoint = "capture.session.checkpoint"
     private var inFlight: String?
     private var retry: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
@@ -147,7 +160,25 @@ private final class LiveInput: @unchecked Sendable {
                 report += String(format: "\n~%.1f%% per hour", drain)
             }
         }
+        let item = SessionReport(id:id, started:created, elapsed:elapsed, audio:meter.seconds,
+            decoded:Double(input?.decoded.load(ordering:.relaxed) ?? 0) / 16000, restarts:restarts,
+            initialCharge:initialCharge, lastCharge:lastCharge, allDay:allDay, reason:reason)
         UserDefaults.standard.set(report, forKey: "capture.report")
+        if let bytes = try? JSONEncoder().encode(item) {
+            UserDefaults.standard.set(bytes,forKey:reportCheckpoint)
+        }
+        if ended != nil { archiveCheckpoint() }
+    }
+
+    private func archiveCheckpoint() {
+        guard let bytes = UserDefaults.standard.data(forKey:reportCheckpoint),
+              let item = try? JSONDecoder().decode(SessionReport.self,from:bytes) else { return }
+        do {
+            try archive.save(item,pending:true)
+            UserDefaults.standard.removeObject(forKey:reportCheckpoint)
+            previous = archive.reports()
+            bridge.sendReports()
+        } catch { message = "Check watch storage" }
     }
 
     private func alertOnce() {
@@ -232,6 +263,8 @@ private final class LiveInput: @unchecked Sendable {
                 interrupted = "Last interruption · " + stage
                 UserDefaults.standard.removeObject(forKey: checkpoint)
             }
+            archiveCheckpoint()
+            previous = archive.reports()
             try queue.recover()
             CaptureStatus.publish(false)
             ready = true
@@ -252,7 +285,7 @@ private final class LiveInput: @unchecked Sendable {
         foreground = phase == .active
         if foreground { activate() }
         handleCaptureLaunch(request: false)
-        if foreground { flush() }
+        if foreground { flush(); bridge.sendReports() }
     }
 
     func handleCaptureLaunch(request: Bool = true) {
@@ -270,12 +303,14 @@ private final class LiveInput: @unchecked Sendable {
 
     private func persist(_ value: String, sealed: Bool, final: Bool = false) throws {
         guard !value.isEmpty || (final && index > 0) else { return }
-        let part = DictationPart(id: id, created: created, index: index, text: value, final: final)
+        let part = DictationPart(id: id, created: created, index: index, text: value, final: final, phraseStart: phraseStart, phraseEnd: phraseEnd)
         current = value
         if !value.isEmpty { text = value }
         try queue.save(part, sealed: sealed)
         if sealed {
             current = ""
+            phraseStart = nil
+            phraseEnd = nil
             index += 1
             if allDay && !final && !WCSession.default.isReachable && pending > 0 {
                 pending += 1
@@ -356,6 +391,8 @@ private final class LiveInput: @unchecked Sendable {
         active = true
         text = ""
         current = ""
+        phraseStart = nil
+        phraseEnd = nil
         id = UUID()
         created = Date()
         index = 0
@@ -398,11 +435,15 @@ private final class LiveInput: @unchecked Sendable {
             let model = try await LiveInput.loadModel()
             mark("Listening")
             message = allDay ? "All Day · Listening…" : "Listening…"
-            let result = try await input.recognize(model: model, rate: format.sampleRate, language: language, allDay: allDay) { value, seal in
+            let result = try await input.recognize(model: model, rate: format.sampleRate, language: language, allDay: allDay) { value, seal, start, end in
+                self.phraseStart = start
+                self.phraseEnd = end
                 if ContinuousClock.now >= self.nextSample { self.mark("Recognizing") }
                 try self.persist(value, sealed: seal)
             }
-            try persist(result.isEmpty ? current : result, sealed: true, final: true)
+            phraseStart = result.1 ?? phraseStart
+            phraseEnd = result.2 ?? phraseEnd
+            try persist(result.0.isEmpty ? current : result.0, sealed: true, final: true)
             message = index == 0 ? "" : "Waiting for iPhone"
         } catch {
             do { try persist(current, sealed: true, final: true) }
@@ -506,6 +547,20 @@ struct LiveNoteView: View {
                     Text("TinyASR on Watch. Only text is saved.").font(.caption)
                     if !note.report.isEmpty {
                         Section("Last session") { Text(note.report).font(.caption2) }
+                    }
+                    if !note.previous.isEmpty {
+                        NavigationLink("Session History") {
+                            List(note.previous) { item in
+                                NavigationLink {
+                                    Text(item.summary).font(.caption2)
+                                } label: {
+                                    VStack(alignment:.leading) {
+                                        Text(item.started,format:.dateTime.month().day().hour().minute().second())
+                                        Text(SessionReport.duration(item.elapsed)).font(.caption2)
+                                    }
+                                }
+                            }
+                        }
                     }
                     if !note.message.isEmpty { Text(note.message) }
                     if !note.interrupted.isEmpty { Text(note.interrupted).font(.caption2) }

@@ -85,6 +85,16 @@ extension PhoneWatchBridge {
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        if let bytes = userInfo["sessionReport"] as? Data, bytes.count < 4096,
+           let item = try? JSONDecoder().decode(SessionReport.self,from:bytes),
+           userInfo["reportID"] as? String == item.id.uuidString {
+            do {
+                try SessionArchive().save(item)
+                session.transferUserInfo(["reportSaved":item.id.uuidString])
+                NotificationCenter.default.post(name:Notification.Name("BrainSessionSaved"),object:nil)
+            } catch { return } // No acknowledgement. Watch will retry.
+            return
+        }
         guard let bytes = userInfo["dictation"] as? Data,
               let part = try? JSONDecoder().decode(DictationPart.self, from: bytes) else { return }
         write(part)

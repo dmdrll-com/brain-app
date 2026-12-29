@@ -264,6 +264,9 @@ private struct RecordingSettingsView: View {
                         askForFolderName = true
                     }
                 }
+                Section("Apple Watch") {
+                    NavigationLink("Session History") { WatchSessionHistory() }
+                }
                 Section("Recordings") {
                     ForEach(recording.recordings) { record in
                         NavigationLink {
@@ -398,6 +401,32 @@ private struct TranscriptionModelSection: View {
             Text("Russian, English and Ukrainian. Recognition runs on this device.").font(.caption)
             Link("GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain")!)
             Link("Privacy and support", destination: URL(string: "https://brain.dmdrll.com/privacy")!)
+        }
+    }
+}
+
+private struct WatchSessionHistory: View {
+    @State private var reports: [SessionReport] = []
+    private func reload() async {
+        reports = await Task.detached { SessionArchive().reports() }.value
+    }
+    var body: some View {
+        List {
+            if reports.isEmpty { Text("No session reports received yet.") }
+            ForEach(reports) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.started,format:.dateTime.year().month().day().hour().minute().second())
+                        .font(.headline)
+                    Text(item.summary).font(.subheadline).monospacedDigit().textSelection(.enabled)
+                    ShareLink(item: item.started.formatted() + "\n" + item.summary)
+                }
+            }
+        }
+        .navigationTitle("Session History")
+        .task { await reload() }
+        .refreshable { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("BrainSessionSaved"))) { _ in
+            Task { await reload() }
         }
     }
 }

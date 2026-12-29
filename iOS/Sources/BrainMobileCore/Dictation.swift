@@ -7,13 +7,17 @@ public struct DictationPart: Codable, Sendable, Equatable {
     public let index: Int
     public let text: String
     public let final: Bool
+    public let phraseStart: Date?
+    public let phraseEnd: Date?
 
-    public init(id: UUID, created: Date, index: Int, text: String, final: Bool) {
+    public init(id: UUID, created: Date, index: Int, text: String, final: Bool, phraseStart: Date? = nil, phraseEnd: Date? = nil) {
         self.id = id
         self.created = created
         self.index = index
         self.text = text
         self.final = final
+        self.phraseStart = phraseStart
+        self.phraseEnd = phraseEnd
     }
 
     public var key: String { id.uuidString + "-" + String(format: "%012lld", Int64(index)) }
@@ -52,7 +56,17 @@ public struct DictationPart: Codable, Sendable, Equatable {
                     body = String(old[..<start.lowerBound]) + String(old[end.upperBound...])
                 } else if index != 0 { throw CocoaError(.fileNoSuchFile) }
                 while body.last == "\n" { body.removeLast() }
-                if !text.isEmpty { body += "\n\n" + text }
+                if !text.isEmpty {
+                    body += "\n\n"
+                    if let start = phraseStart, let end = phraseEnd, end >= start {
+                        let clock = DateFormatter()
+                        clock.locale = Locale(identifier:"en_US_POSIX")
+                        clock.timeZone = TimeZone(secondsFromGMT:0)
+                        clock.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+                        body += "[\(clock.string(from:start)) – \(clock.string(from:end)) UTC] "
+                    }
+                    body += text
+                }
                 if final { body += "\n\n*Telegram TinyASR · Apple Watch · Text only*" }
                 body += "\n\n" + prefix + String(index) + " -->\n"
                 try Data(body.utf8).write(to: url, options: exists ? .atomic : .withoutOverwriting)
@@ -86,7 +100,7 @@ public struct DictationQueue: Sendable {
     public func recover() throws {
         guard FileManager.default.fileExists(atPath: draft.path) else { return }
         let part = try JSONDecoder().decode(DictationPart.self, from: Data(contentsOf: draft))
-        try save(DictationPart(id: part.id, created: part.created, index: part.index, text: part.text, final: true), sealed: true)
+        try save(DictationPart(id: part.id, created: part.created, index: part.index, text: part.text, final: true, phraseStart: part.phraseStart, phraseEnd: part.phraseEnd), sealed: true)
     }
 
     public func pending() throws -> [URL] {
