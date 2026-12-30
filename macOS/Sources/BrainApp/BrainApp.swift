@@ -371,12 +371,7 @@ private struct BrainMenuView: View {
                     .fixedSize()
                     ZStack {
                         if preview.active {
-                            Text(String(preview.text.suffix(100)))
-                                .font(.body).multilineTextAlignment(.center)
-                                .lineLimit(2).truncationMode(.head)
-                                .padding(.top, 4).padding(.horizontal, 10)
-                                .accessibilityIdentifier("brain.live.transcript")
-                                .allowsHitTesting(false)
+                            LiveCaptions(preview:preview)
                         }
                         Color.clear.frame(height: 0)
                     }
@@ -414,7 +409,7 @@ private struct BrainMenuView: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity)
-            .frame(height: side + (preview.active ? 60 : 0))
+            .frame(height: side + (preview.active ? RecordingPanel.extraHeight : 0))
         }
         .onChange(of: preview.active) { _, active in
             (NSApplication.shared.windows.first { $0 is RecordingPanel } as? RecordingPanel)?.updatePreviewSize(active)

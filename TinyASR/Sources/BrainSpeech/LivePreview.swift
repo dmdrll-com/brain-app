@@ -23,7 +23,16 @@ public final class PreviewFeed: Sendable {
     let pipe = AsyncStream<Block>.makeStream(bufferingPolicy: .bufferingOldest(512))
     private let lock = NSLock()
     private nonisolated(unsafe) var lost = false
+    private nonisolated(unsafe) var lastInput: ContinuousClock.Instant?
+    private nonisolated(unsafe) var lastSignal: ContinuousClock.Instant?
     public init() {}
+    func signal(at now: ContinuousClock.Instant) -> LiveCaption {
+        lock.withLock {
+            guard let lastInput, lastInput.duration(to:now) < .seconds(4) else { return .noInput }
+            guard let lastSignal, lastSignal.duration(to:now) < .seconds(4) else { return .quiet }
+            return .listening
+        }
+    }
     func finish() { pipe.continuation.finish() }
     private func markLost() { lock.withLock { lost = true } }
 
@@ -34,8 +43,17 @@ public final class PreviewFeed: Sendable {
         let stride = buffer.stride
         var samples = (0..<count).map { channels[0][$0 * stride] }
         if buffer.format.channelCount == 2 {
-            for i in samples.indices { samples[i] = (samples[i] + channels[1][i * stride]) * 0.5 }
+            // Interleaved stereo has a single buffer. The right channel is at offset one.
+            let right = buffer.format.isInterleaved ? channels[0].advanced(by: 1) : channels[1]
+            for i in samples.indices { samples[i] = (samples[i] + right[i * stride]) * 0.5 }
         }
+        #if os(macOS)
+        let audible = samples.contains { abs($0) >= 0.001 }
+        lock.withLock {
+            lastInput = .now
+            if audible { lastSignal = lastInput }
+        }
+        #endif
         if case .dropped = pipe.continuation.yield(Block(samples: samples, rate: buffer.format.sampleRate)) {
             markLost()
         }
@@ -161,10 +179,34 @@ private final class PreviewDecoder {
     }
 }
 
+public enum LiveCaption: Sendable, Equatable {
+    case unavailable, noInput, quiet, listening, failed
+    case words(String)
+}
+
 @MainActor public final class LivePreview: ObservableObject {
     public static let shared = LivePreview()
     @Published public private(set) var text = ""
     @Published public private(set) var active = false
+    private struct Channel {
+        let feed: PreviewFeed
+        let began = ContinuousClock.now
+        var last: (String, ContinuousClock.Instant)?
+        var failed = false
+    }
+    private var channels: [Bool:Channel] = [:]
+
+    // Polled by the Mac panel's timeline, even when the recognizer has stopped emitting words.
+    public func caption(system: Bool, now: ContinuousClock.Instant = .now) -> LiveCaption {
+        guard let channel = channels[system] else { return .unavailable }
+        if channel.failed { return .failed }
+        let signal = channel.feed.signal(at:now)
+        if signal == .noInput {
+            return channel.began.duration(to:now) < .seconds(4) ? .listening : .noInput
+        }
+        if let (line, time) = channel.last, time.duration(to:now) < .seconds(10) { return .words(line) }
+        return signal
+    }
     private var engine: AVAudioEngine?
     private var sources: [(PreviewFeed, Task<LiveResult, Never>)] = []
     private var generation = UUID()
@@ -188,15 +230,28 @@ private final class PreviewDecoder {
         active = true
     }
 
-    private func listen(_ feed: PreviewFeed, url: URL, system: Bool) {
+    func listen(_ feed: PreviewFeed, url: URL, system: Bool) {
         let token = generation
-        sources.append((feed, Task.detached(priority: .userInitiated) {
-            await feed.run(url: url, system: system) { value in
-                await MainActor.run {
-                    if LivePreview.shared.generation == token { LivePreview.shared.text = value }
-                }
+        channels[system] = Channel(feed:feed)
+        sources.append((feed, Task.detached(priority: .userInitiated) { [weak self] in
+            let result = await feed.run(url: url, system: system) { [weak self] value in
+                await self?.publish(value, system:system, token:token)
             }
+            if result.incomplete { await self?.markFailure(system:system, token:token) }
+            return result
         }))
+    }
+
+    private func publish(_ value:String, system:Bool, token:UUID) {
+        guard generation == token else { return }
+        channels[system]?.last = (value,.now)
+        text = value
+    }
+
+    private func markFailure(system:Bool, token:UUID) {
+        guard generation == token else { return }
+        channels[system]?.failed = true
+        objectWillChange.send()
     }
 
     public func stop() async -> LiveResult {
@@ -206,6 +261,7 @@ private final class PreviewDecoder {
         engine = nil
         let pending = sources
         sources.removeAll()
+        channels.removeAll()
         active = false
         text = ""
         for (feed, _) in pending { feed.finish() }

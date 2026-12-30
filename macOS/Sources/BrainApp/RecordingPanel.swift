@@ -71,9 +71,11 @@ final class RecordingPanel: NSPanel {
         globalMonitor = nil
     }
 
+    static let extraHeight: CGFloat = 164
+
     func updatePreviewSize(_ active: Bool) {
         let side = RecordingCircleSize.panelSide(canvas: display.canvas)
-        resize(to: active ? NSSize(width: max(300, side), height: side + 60) : NSSize(width: side, height: side))
+        resize(to: active ? NSSize(width: max(368, side), height: side + Self.extraHeight) : NSSize(width: side, height: side))
     }
 
     private func resize(to size: NSSize) {
@@ -107,6 +109,53 @@ final class RecordingPanel: NSPanel {
         }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated { self?.orderOut(nil) }
+        }
+    }
+}
+
+struct LiveCaptions: View {
+    @ObservedObject var preview: LivePreview
+
+    var body: some View {
+        TimelineView(.periodic(from:.now, by:1)) { _ in
+            VStack(alignment:.leading, spacing:5) {
+                row(system:false)
+                row(system:true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 3)
+        }
+        .accessibilityElement(children:.contain)
+        .accessibilityIdentifier("brain.live.transcript")
+        .allowsHitTesting(false)
+    }
+
+    private func row(system:Bool) -> some View {
+        let state = preview.caption(system:system)
+        let label = system ? "Mac audio" : "Microphone"
+        return HStack(alignment:.top, spacing:8) {
+            Image(systemName:system ? "speaker.wave.2" : "mic")
+                .frame(width:20).foregroundStyle(.secondary)
+            captionText(state)
+                .lineLimit(2).truncationMode(.head)
+                .frame(maxWidth:.infinity, alignment:.leading)
+        }
+        .font(.body)
+        .frame(height:36,alignment:.top)
+        .accessibilityElement(children:.combine)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(captionText(state))
+        .accessibilityIdentifier(system ? "brain.live.system" : "brain.live.microphone")
+    }
+
+    private func captionText(_ state:LiveCaption) -> Text {
+        switch state {
+        case .words(let line): Text(verbatim:String(line.suffix(120)))
+        case .quiet: Text("Quiet").foregroundColor(.secondary)
+        case .listening: Text("Listening…").foregroundColor(.secondary)
+        case .failed: Text("Transcription interrupted").foregroundColor(.orange)
+        case .noInput: Text("Waiting for audio…").foregroundColor(.secondary)
+        case .unavailable: Text("Audio unavailable").foregroundColor(.orange)
         }
     }
 }
