@@ -1429,6 +1429,20 @@ extension MeetingWorkflowController {
         invalidateFaceTimeObservation()
     }
 
+    // Zoom opens both devices in Audio settings. Only inspect window metadata
+    // for Zoom, with existing recording access. Never retain titles or pixels.
+    private static func zoomSettingsVisible() -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return true }
+        let zoomPIDs = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "us.zoom.xos")
+            .map(\.processIdentifier))
+        return windows.contains { window in
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, zoomPIDs.contains(pid),
+                  let title = window[kCGWindowName as String] as? String else { return false }
+            return NativeCallApplication.isZoomSettingsTitle(title)
+        }
+    }
+
     func pollNativeCalls(at now: Date = Date()) async {
         guard !isTerminating, !nativeCallPollInFlight else { return }
         guard !enabledNativeCallApplications.isEmpty || nativeCallApplication != nil || !nativeCallPolicy.suppressed.isEmpty else { return }
@@ -1464,12 +1478,20 @@ extension MeetingWorkflowController {
             !(nativeCallApplication == .faceTime && faceTime?.state == .accessRequired && !audio.running.contains(.faceTime))
         let available = canStart || canReplaceFinishedSession
         let previousSuppressed = nativeCallPolicy.suppressed
+        var blockedStarts = Set<NativeCallApplication>()
+        if faceTimeCallObservation != nil && faceTime?.allowsStart != true && !audio.duplex.contains(.faceTime) {
+            blockedStarts.insert(.faceTime)
+        }
+        if nativeCallApplication == nil, enabledNativeCallApplications.contains(.zoom),
+           audio.duplex.contains(.zoom), permissionsAvailable, Self.zoomSettingsVisible() {
+            blockedStarts.insert(.zoom)
+        }
         let action = nativeCallPolicy.update(audio: audio, observationAvailable: detectorReady, enabled: enabledNativeCallApplications,
             ready: ready, canStart: available && nativeCallApplication == nil,
             confirmedJoinedCalls: faceTime?.state == .joined ? [.faceTime] : [],
             confirmedEndedCalls: faceTime?.state.confirmsEnd == true ? [.faceTime] : [],
             callLifecycleObserved: faceTimeVisualCallActive ? [.faceTime] : [],
-            startBlockedApplications: faceTimeCallObservation != nil && faceTime?.allowsStart != true && !audio.duplex.contains(.faceTime) ? [.faceTime] : [], at: now)
+            startBlockedApplications: blockedStarts, at: now)
         if previousSuppressed != nativeCallPolicy.suppressed {
             automationDefaults?.set(nativeCallPolicy.suppressed.map(\.rawValue).sorted(), forKey: "BrainStoppedNativeCalls")
         }

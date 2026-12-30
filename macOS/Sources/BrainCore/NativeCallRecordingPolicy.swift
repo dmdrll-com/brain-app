@@ -130,3 +130,11 @@ public struct NativeCallRecordingPolicy: Sendable {
         return .start(app)
     }
 }
+
+extension NativeCallApplication {
+    public static func isZoomSettingsTitle(_ title: String) -> Bool {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ["settings", "preferences", "zoom settings", "zoom workplace settings",
+                "настройки", "настройки zoom", "параметры", "налаштування"].contains(name)
+    }
+}

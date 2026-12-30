@@ -96,3 +96,23 @@ func telegramRequiresOptInAndSustainedCall(bundle: String) throws {
     }
     #expect(NativeCallApplication(bundleIdentifier: "us.zoom.unrelated") == nil)
 }
+
+@Test func zoomAudioSettingsCannotPrimeAnAutomaticStart() {
+    for title in ["Settings", "Zoom Settings", "Настройки", "Налаштування"] {
+        #expect(NativeCallApplication.isZoomSettingsTitle(title))
+    }
+    #expect(!NativeCallApplication.isZoomSettingsTitle("Zoom Meeting"))
+    let audio = NativeCallAudioSnapshot(input: [.zoom], output: [.zoom])
+    var policy = NativeCallRecordingPolicy()
+    func poll(_ second: TimeInterval, settings: Bool) -> NativeCallRecordingPolicy.Action? {
+        policy.update(audio: audio, enabled: [.zoom], ready: true, canStart: true,
+                      startBlockedApplications: settings ? [.zoom] : [], at: Date(timeIntervalSince1970: second))
+    }
+    #expect(poll(0, settings: false) == nil)
+    #expect(poll(1, settings: true) == nil)
+    #expect(poll(15, settings: true) == nil)
+    #expect(poll(16, settings: false) == nil)
+    #expect(poll(19, settings: false) == .start(.zoom))
+    #expect(poll(20, settings: true) == nil)
+    #expect(policy.activeApplication == .zoom)
+}
