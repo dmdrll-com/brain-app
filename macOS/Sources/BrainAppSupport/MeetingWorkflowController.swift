@@ -112,6 +112,13 @@ public final class MeetingWorkflowController: ObservableObject {
     public var isTranscriptsFolderReady: Bool {
         !requiresSelectedTranscriptsFolder || (transcriptsFolderIsAuthorized() && notesFolder.map(TranscriptsFolderLocationPolicy.isAvailable) == true)
     }
+    // A processing failure after capture was saved leaves a recoverable draft.
+    // Permit a fresh call without clearing failures from startup or capture.
+    private var canReplaceFinishedSession: Bool {
+        phase == .review || phase == .published ||
+            (phase == .failed && captureFinalized && record?.endedAt != nil && !capture.hasCaptureFailure)
+    }
+
     public var canStart: Bool {
         !isTerminating && isTranscriptsFolderReady && (phase == .idle || (phase == .processing && captureFinalized)) && (notesFolder != nil || vaultRoot != nil || usesManagedMeetBridge)
     }
@@ -1199,7 +1206,7 @@ extension MeetingWorkflowController {
         let local = MeetLocalInbox(root: localChromeRoot.appendingPathComponent("BrainMeetSnapshots", isDirectory: true))
         try local.receive(body, identity: identity)
         if !usesLocalChromeConnection {
-            guard canStart || phase == .review || phase == .published else {
+            guard canStart || canReplaceFinishedSession else {
                 return try JSONSerialization.data(withJSONObject: ["ok": true, "app": "finish-current-call", "profile": identity.profile,
                     "receivedAt": Date().timeIntervalSince1970])
             }
@@ -1454,7 +1461,7 @@ extension MeetingWorkflowController {
         let permissionsAvailable = detectorReady && permissionsReady()
         let ready = isTranscriptsFolderReady && detectorReady && lifecycleReady && permissionsAvailable && !capture.hasCaptureFailure &&
             !(nativeCallApplication == .faceTime && faceTime?.state == .accessRequired && !audio.running.contains(.faceTime))
-        let available = canStart || phase == .review || phase == .published
+        let available = canStart || canReplaceFinishedSession
         let previousSuppressed = nativeCallPolicy.suppressed
         let action = nativeCallPolicy.update(audio: audio, observationAvailable: detectorReady, enabled: enabledNativeCallApplications,
             ready: ready, canStart: available && nativeCallApplication == nil,
@@ -1467,7 +1474,7 @@ extension MeetingWorkflowController {
         }
         switch action {
         case let .start(app):
-            if phase == .review || phase == .published { reset() }
+            if canReplaceFinishedSession { reset() }
             await start(title: "\(app.name) meeting", nativeApplication: app)
         case .finish:
             if nativeCallApplication != nil, canStop {
@@ -1572,7 +1579,7 @@ extension MeetingWorkflowController {
         let connections = meetInbox.connections()
         let connectionReady = !usesManagedMeetBridge || (selectedMeetProfile == nil ? !connections.isEmpty : connections.contains { $0.profile == selectedMeetProfile })
         let ready = isTranscriptsFolderReady && lifecycleReady && (isVaultConfigured || usesManagedMeetBridge) && permissionsReady() && !conflictingProfiles && connectionReady
-        let finishedAutomatic = (automaticMeeting || usesManagedMeetBridge) && (phase == .review || phase == .published || (phase == .processing && canStart))
+        let finishedAutomatic = (automaticMeeting || usesManagedMeetBridge) && (canReplaceFinishedSession || (phase == .processing && canStart))
         let canConsume = phase == .idle || finishedAutomatic || (automaticMeeting && (phase == .recording || phase == .paused))
         let action = meetLifecycle.update(snapshots: captureSnapshots, profile: selectedMeetProfile,
                                          enabled: meetAutomationEnabled, ready: ready && canConsume, at: Date())

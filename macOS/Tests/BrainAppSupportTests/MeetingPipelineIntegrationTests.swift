@@ -223,9 +223,10 @@ func localTinyPipeline() async throws {
 
 @MainActor
 private final class TextOnlyCapture: MeetingCaptureProviding {
+    var silent = false
     var hasCaptureFailure: Bool { false }
     var liveTranscript: [TranscriptSegment]? {
-        [TranscriptSegment(id: UUID(), channel: .microphone, startTime: 0, endTime: 1,
+        silent ? [] : [TranscriptSegment(id: UUID(), channel: .microphone, startTime: 0, endTime: 1,
                            text: "We agreed to meet on Friday.", confidence: nil, isFinal: true)]
     }
 
@@ -257,4 +258,40 @@ func textOnlyMeeting() async throws {
     }
     let files = try FileManager.default.subpathsOfDirectory(atPath: root.path)
     #expect(!files.contains { ["caf", "wav", "m4a", "aiff"].contains(URL(fileURLWithPath: $0).pathExtension) })
+}
+
+@MainActor
+@Test("A completed silent recording does not block the next call", arguments: ["Meet", "FaceTime"])
+func nextCallAfterSilence(service: String) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let inbox = root.appendingPathComponent("Inbox")
+    try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+    let capture = TextOnlyCapture()
+    capture.silent = true
+    let controller = MeetingWorkflowController(applicationSupportRoot: root, transcriptsFolderURL: inbox,
+        useDefaultVaultRoot: false, productMetrics: ProductMetrics(url: root.appendingPathComponent("metrics.json")),
+        capture: capture, permissionsReady: { true }, monitorMeet: false,
+        nativeCallActivity: { NativeCallAudioSnapshot(input: [.faceTime], output: [.faceTime]) },
+        managedMeetBridge: service == "Meet")
+    await controller.start(title: "Silent")
+    await controller.stopAndProcess()
+    try #require(controller.phase == .failed)
+    capture.silent = false
+    if service == "Meet" {
+        let identity = try MeetLocalIdentity(profile: UUID().uuidString, extensionID: String(repeating: "a", count: 32))
+        let joined: [String: Any] = ["type": "snapshot", "version": 1, "extensionVersion": "1.0",
+            "profile": identity.profile, "tab": 7, "code": "abc-defg-hij", "title": "Test",
+            "state": "joined", "participants": [], "receivedAt": Date().timeIntervalSince1970]
+        controller.setAutomaticMeetRecording(true)
+        _ = try await controller.acceptLocalChromeMessage(JSONSerialization.data(withJSONObject: joined), identity: identity)
+    } else {
+        controller.setAutomaticNativeCallRecording(.faceTime, enabled: true)
+        let now = Date()
+        await controller.pollNativeCalls(at: now)
+        await controller.pollNativeCalls(at: now.addingTimeInterval(4))
+    }
+    try #require(controller.canStop)
+    await controller.stopAndProcess()
+    #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).filter { $0.hasSuffix(".md") }.count == 1)
 }
