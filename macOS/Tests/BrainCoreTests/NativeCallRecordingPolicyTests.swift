@@ -89,3 +89,10 @@ func telegramRequiresOptInAndSustainedCall(bundle: String) throws {
     #expect(poll(36, .init()) == nil)
     #expect(poll(44, .init()) == .finish)
 }
+
+@Test func zoomMeetingProcessesAreExplicitlyRecognized() {
+    for id in ["us.zoom.xos", "us.zoom.CptHost", "us.zoom.ZoomMeeting"] {
+        #expect(NativeCallApplication(bundleIdentifier: id) == .zoom)
+    }
+    #expect(NativeCallApplication(bundleIdentifier: "us.zoom.unrelated") == nil)
+}

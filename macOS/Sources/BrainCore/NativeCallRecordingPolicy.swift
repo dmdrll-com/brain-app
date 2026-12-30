@@ -17,7 +17,7 @@ public enum NativeCallApplication: String, CaseIterable, Codable, Sendable {
     public init?(bundleIdentifier: String) {
         switch bundleIdentifier {
         case "com.apple.FaceTime": self = .faceTime
-        case "us.zoom.xos", "us.zoom.CptHost": self = .zoom
+        case "us.zoom.xos", "us.zoom.CptHost", "us.zoom.ZoomMeeting": self = .zoom
         case "ru.keepcoder.Telegram", "com.tdesktop.Telegram": self = .telegram
         default: return nil
         }
