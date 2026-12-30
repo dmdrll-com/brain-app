@@ -17,6 +17,7 @@ public enum NativeCallAudioActivity {
         }
         var input: Set<NativeCallApplication> = []
         var output: Set<NativeCallApplication> = []
+        var telegramDuplex = false
         var faceTimeProcessPresent = false
         var systemInput = false
         var systemOutput = false
@@ -34,9 +35,14 @@ public enum NativeCallAudioActivity {
                 systemOutput = systemOutput || running(process, selector: kAudioProcessPropertyIsRunningOutput)
             }
             guard let app = NativeCallApplication(bundleIdentifier: identifier) else { continue }
-            if running(process, selector: kAudioProcessPropertyIsRunningInput) { input.insert(app) }
-            if running(process, selector: kAudioProcessPropertyIsRunningOutput) { output.insert(app) }
+            let reads = running(process, selector: kAudioProcessPropertyIsRunningInput)
+            let plays = running(process, selector: kAudioProcessPropertyIsRunningOutput)
+            if reads { input.insert(app) }
+            if plays { output.insert(app) }
+            if app == .telegram && reads && plays { telegramDuplex = true }
         }
+        // Never combine a voice message in one Telegram client with playback in the other.
+        if !telegramDuplex && output.contains(.telegram) { input.remove(.telegram) }
         return NativeCallAudioSnapshot(input: input, output: output, faceTimeProcessPresent: faceTimeProcessPresent,
             unattributedSystemInput: systemInput, unattributedSystemOutput: systemOutput)
     }

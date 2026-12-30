@@ -33,11 +33,11 @@ func internalMeetQARootBoundary() throws {
 private final class NoQACapture: MeetingCaptureProviding {
     var starts = 0
     var hasCaptureFailure = false
-    func start(packageURL: URL, offset: TimeInterval, automatic: Bool) async throws -> MeetingCaptureStart {
+    func start(offset: TimeInterval, automatic: Bool) async throws -> MeetingCaptureStart {
         starts += 1
         throw LocalMeetingCaptureError.noCaptureChannel("Unexpected fixture capture request")
     }
-    func stop() async throws -> [BrainCore.AudioEvidence] { [] }
+    func stop() async throws -> [BrainCore.TranscriptSegment] { [] }
 }
 
 @MainActor

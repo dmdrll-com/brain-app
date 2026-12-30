@@ -792,7 +792,9 @@ private struct BrainSettingsView: View {
                     set: { meeting.setAutomaticNativeCallRecording(.faceTime, enabled: $0) }))
                 Toggle("Zoom", isOn: Binding(get: { meeting.zoomAutomationEnabled },
                     set: { meeting.setAutomaticNativeCallRecording(.zoom, enabled: $0) }))
-                Text("FaceTime uses local recognition of Join and Waiting for Others in its window, with existing Screen Recording access. Window images and recognized text stay in memory. Keep the call window visible until recording starts. Zoom follows its microphone and output activity. Transcription runs offline on this Mac.")
+                Toggle("Telegram", isOn: Binding(get: { meeting.telegramAutomationEnabled },
+                    set: { meeting.setAutomaticNativeCallRecording(.telegram, enabled: $0) }))
+                Text("FaceTime uses local recognition of Join and Waiting for Others in its window, with existing Screen Recording access. Window images and recognized text stay in memory. Keep the call window visible until recording starts. Zoom and Telegram start after three seconds of simultaneous microphone and output activity. Audio device tests can also trigger transcription. New sessions save text and metadata only.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !meeting.nativeCallAutomationStatus.isEmpty {
                     Text(meeting.nativeCallAutomationStatus).font(.caption).foregroundStyle(.secondary)

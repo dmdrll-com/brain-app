@@ -64,3 +64,28 @@ import Testing
     #expect(policy.update(audio: joined, enabled: [.faceTime], ready: true, canStart: true, at: now.addingTimeInterval(30)) == nil)
     #expect(policy.suppressed.isEmpty)
 }
+
+@Test(arguments: ["ru.keepcoder.Telegram", "com.tdesktop.Telegram"])
+func telegramRequiresOptInAndSustainedCall(bundle: String) throws {
+    let app = try #require(NativeCallApplication(bundleIdentifier: bundle))
+    #expect(app == .telegram)
+    #expect(app.preferenceKey == "BrainAutomaticallyRecordTelegram")
+    var policy = NativeCallRecordingPolicy()
+    let call = NativeCallAudioSnapshot(input: [app], output: [app])
+    func poll(_ seconds: TimeInterval, _ audio: NativeCallAudioSnapshot, enabled: Bool = true) -> NativeCallRecordingPolicy.Action? {
+        policy.update(audio: audio, enabled: enabled ? [app] : [], ready: true,
+                      canStart: true, at: Date(timeIntervalSince1970: seconds))
+    }
+    #expect(poll(0, call, enabled: false) == nil)
+    #expect(poll(5, call, enabled: false) == nil)
+    #expect(poll(6, .init(output: [app])) == nil)
+    #expect(poll(12, .init(output: [app])) == nil)
+    #expect(poll(14, .init(input: [app])) == nil)
+    #expect(poll(18, .init(input: [app])) == nil)
+    #expect(poll(20, call) == nil)
+    #expect(poll(22, call) == nil)
+    #expect(poll(23, call) == .start(.telegram))
+    #expect(poll(35, .init(output: [app])) == nil)
+    #expect(poll(36, .init()) == nil)
+    #expect(poll(44, .init()) == .finish)
+}

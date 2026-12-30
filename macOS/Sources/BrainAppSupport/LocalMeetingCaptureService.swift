@@ -40,25 +40,21 @@ enum MicrophoneCaptureDecision: Equatable, Sendable {
 
 @MainActor
 public protocol MeetingCaptureProviding: AnyObject {
-    var liveTranscript: [TranscriptSegment]? { get }
     var hasCaptureFailure: Bool { get }
     var stopWarnings: [String] { get }
-    func start(packageURL: URL, offset: TimeInterval, automatic: Bool) async throws -> MeetingCaptureStart
-    func stop() async throws -> [AudioEvidence]
+    func start(offset: TimeInterval, automatic: Bool) async throws -> MeetingCaptureStart
+    func stop() async throws -> [TranscriptSegment]
 }
 
 extension MeetingCaptureProviding {
-    public var liveTranscript: [TranscriptSegment]? { nil }
     public var stopWarnings: [String] { [] }
 }
 
 @MainActor
 public final class LocalMeetingCaptureService: MeetingCaptureProviding {
     public private(set) var stopWarnings: [String] = []
-    public private(set) var liveTranscript: [TranscriptSegment]? = []
     private var microphone = false
     private var systemCapture: SystemAudioCapture?
-    private var packageURL: URL?
     private var startedAt: Date?
     private var globalOffset: TimeInterval = 0
 
@@ -80,14 +76,13 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
         (microphone && !LivePreview.shared.micRunning) || (systemCapture?.hasFailed ?? false)
     }
 
-    public func start(packageURL: URL, offset: TimeInterval = 0, automatic: Bool = false) async throws -> MeetingCaptureStart {
-        guard self.packageURL == nil else { throw LocalMeetingCaptureError.alreadyRecording }
+    public func start(offset: TimeInterval = 0, automatic: Bool = false) async throws -> MeetingCaptureStart {
+        guard startedAt == nil else { throw LocalMeetingCaptureError.alreadyRecording }
 
         if automatic && !Self.automaticPermissionsReady {
             throw LocalMeetingCaptureError.noCaptureChannel("Grant audio permissions using manual recording before enabling Meet automation.")
         }
         stopWarnings = []
-        liveTranscript = []
         let model = try SpeechModel.selected.url()
         globalOffset = offset
         var channels: [AudioChannel] = []
@@ -128,25 +123,23 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
             microphone = false
             throw error
         }
-        self.packageURL = packageURL
         startedAt = Date()
         return MeetingCaptureStart(channels: channels, warnings: warnings)
     }
 
-    public func stop() async throws -> [AudioEvidence] {
-        guard packageURL != nil, startedAt != nil else { throw LocalMeetingCaptureError.notRecording }
-        defer { packageURL = nil; startedAt = nil; microphone = false }
+    public func stop() async throws -> [TranscriptSegment] {
+        guard startedAt != nil else { throw LocalMeetingCaptureError.notRecording }
+        defer { startedAt = nil; microphone = false }
         await systemCapture?.stop()
         if systemCapture?.hasFailed == true { stopWarnings.append("System audio was interrupted.") }
         systemCapture = nil
         let result = await LivePreview.shared.stop()
         if result.incomplete { stopWarnings.append("Some speech could not be transcribed.") }
-        liveTranscript = result.segments.map {
+        return result.segments.map {
             TranscriptSegment(id: UUID(), channel: $0.system ? .systemAudio : .microphone,
                               startTime: globalOffset + $0.start, endTime: globalOffset + $0.end,
                               text: $0.text, confidence: nil, isFinal: true)
         }
-        return []
     }
 
     static func microphoneCaptureDecision(

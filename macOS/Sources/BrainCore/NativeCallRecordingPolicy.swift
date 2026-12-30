@@ -3,14 +3,22 @@ import Foundation
 public enum NativeCallApplication: String, CaseIterable, Codable, Sendable {
     case faceTime
     case zoom
+    case telegram
 
-    public var name: String { self == .faceTime ? "FaceTime" : "Zoom" }
+    public var name: String {
+        switch self {
+        case .faceTime: "FaceTime"
+        case .zoom: "Zoom"
+        case .telegram: "Telegram"
+        }
+    }
     public var preferenceKey: String { "BrainAutomaticallyRecord\(name)" }
 
     public init?(bundleIdentifier: String) {
         switch bundleIdentifier {
         case "com.apple.FaceTime": self = .faceTime
         case "us.zoom.xos", "us.zoom.CptHost": self = .zoom
+        case "ru.keepcoder.Telegram", "com.tdesktop.Telegram": self = .telegram
         default: return nil
         }
     }
@@ -80,7 +88,9 @@ public struct NativeCallRecordingPolicy: Sendable {
         // UI/provider proof is supplied only by adapters that can confirm a
         // joined/ended call. Shared daemon IO never supplies this proof.
         let active = audio.duplex.union(confirmedJoinedCalls).subtracting(confirmedEndedCalls)
-        let running = audio.running.union(confirmedJoinedCalls).subtracting(confirmedEndedCalls)
+        var running = audio.running.union(confirmedJoinedCalls).subtracting(confirmedEndedCalls)
+        // An unrelated Telegram notification must not prevent an opted-in Zoom or FaceTime start.
+        if !enabled.contains(.telegram) && !suppressed.contains(.telegram) { running.remove(.telegram) }
         for app in NativeCallApplication.allCases where observationAvailable {
             if confirmedEndedCalls.contains(app) {
                 suppressed.remove(app)

@@ -93,6 +93,7 @@ public final class MeetingWorkflowController: ObservableObject {
     private var pendingMeetTitle: String?
     @Published public private(set) var faceTimeAutomationEnabled = false
     @Published public private(set) var zoomAutomationEnabled = false
+    @Published public private(set) var telegramAutomationEnabled = false
     @Published public private(set) var nativeCallAutomationStatus = ""
     private var nativeCallPolicy = NativeCallRecordingPolicy()
     private var nativeCallApplication: NativeCallApplication?
@@ -205,6 +206,7 @@ public final class MeetingWorkflowController: ObservableObject {
         self.invalidateFaceTimeObservation = invalidateFaceTimeObservation
         faceTimeAutomationEnabled = automationDefaults?.bool(forKey: NativeCallApplication.faceTime.preferenceKey) == true
         zoomAutomationEnabled = automationDefaults?.bool(forKey: NativeCallApplication.zoom.preferenceKey) == true
+        telegramAutomationEnabled = automationDefaults?.bool(forKey: NativeCallApplication.telegram.preferenceKey) == true
         nativeCallPolicy = NativeCallRecordingPolicy(suppressed: Set(
             (automationDefaults?.stringArray(forKey: "BrainStoppedNativeCalls") ?? []).compactMap(NativeCallApplication.init(rawValue:))))
         faceTimeVisualCallActive = automationDefaults?.bool(forKey: "BrainFaceTimeVisualCallActive") == true
@@ -372,7 +374,7 @@ public final class MeetingWorkflowController: ObservableObject {
             record = newRecord
             self.packageURL = packageURL
             try saveMeetContext()
-            let started = try await capture.start(packageURL: packageURL, offset: 0, automatic: isAutomaticMeeting)
+            let started = try await capture.start(offset: 0, automatic: isAutomaticMeeting)
             activeChannels = started.channels
             warnings = started.warnings
             if nativeApplication != nil { warnings.append("System audio can include other Mac applications. Automatic recording follows local call detection.") }
@@ -841,11 +843,8 @@ public final class MeetingWorkflowController: ObservableObject {
     }
 
     private func finishCapture(_ record: inout MeetingRecord) async throws {
-        record.audioEvidence += try await capture.stop()
-        if let text = capture.liveTranscript {
-            record.transcript += text
-            record.recognitionModel = SpeechModel.selected.title
-        }
+        record.transcript += try await capture.stop()
+        record.recognitionModel = SpeechModel.selected.title
     }
 
     private func deriveAndPrepareReview(
@@ -861,7 +860,7 @@ public final class MeetingWorkflowController: ObservableObject {
                 ? "Detecting language and transcribing locally…"
                 : "Re-transcribing locally in \(language.displayName)…"
         }
-        if record.audioEvidence.isEmpty && (capture.liveTranscript != nil || !record.transcript.isEmpty) {
+        if record.audioEvidence.isEmpty {
             guard !record.transcript.isEmpty else {
                 throw LocalMeetingCaptureError.noCaptureChannel("No transcript was produced.")
             }
@@ -1401,6 +1400,7 @@ extension MeetingWorkflowController {
         var enabled: Set<NativeCallApplication> = []
         if faceTimeAutomationEnabled { enabled.insert(.faceTime) }
         if zoomAutomationEnabled { enabled.insert(.zoom) }
+        if telegramAutomationEnabled { enabled.insert(.telegram) }
         return enabled
     }
 
@@ -1410,10 +1410,11 @@ extension MeetingWorkflowController {
             invalidateNativeCallObservation()
             faceTimeAutomationEnabled = enabled
         case .zoom: zoomAutomationEnabled = enabled
+        case .telegram: telegramAutomationEnabled = enabled
         }
         automationDefaults?.set(enabled, forKey: app.preferenceKey)
         if enabledNativeCallApplications.isEmpty { nativeCallAutomationStatus = "" }
-        if app == .faceTime, !enabled, nativeCallApplication == .faceTime, canStop {
+        if !enabled, nativeCallApplication == app, canStop {
             Task { await stopAndProcess(ownerRequested: false, waitForProcessing: false) }
         }
         Task { await pollNativeCalls() }
@@ -1490,6 +1491,8 @@ extension MeetingWorkflowController {
                 explanation = "Automatic call recording needs microphone and system audio access. Check Recording access below."
             } else if capture.hasCaptureFailure {
                 explanation = "Audio capture failed. Check the recording in Brain before starting another call."
+            } else if nativeCallApplication == .telegram, canStop {
+                explanation = "Transcribing Telegram. Use Stop in Brain to stop this session."
             } else if nativeCallApplication == .faceTime, canStop {
                 explanation = "Recording FaceTime. Use Stop in Brain to stop this recording."
             } else if canStop || phase == .starting {
@@ -1666,7 +1669,7 @@ extension MeetingWorkflowController {
         phase = .starting
         do {
             let offset = max(0, Date().timeIntervalSince(record.startedAt))
-            let started = try await capture.start(packageURL: packageURL, offset: offset, automatic: true)
+            let started = try await capture.start(offset: offset, automatic: true)
             closeMeetGap(at: Date())
             // Names are visible context hints, never speaker assignments.
             let participantHints = Array(Set((meetContext?.participants ?? []) + snapshot.participants)).sorted()
