@@ -140,7 +140,7 @@ struct BrainApp: App {
         appDelegate.showControls = {
             if notesFolder.isSetupComplete { inbox.requestPromptOnOpen() }
             if notesFolder.isSetupComplete {
-                controlsPresenter.show(title: "Brain", defaultSize: NSSize(width: 144, height: 144)) { controls }
+                controlsPresenter.show(title: "Brain", defaultSize: RecordingCircleSize.panelSize(canvas: RecordingDisplaySize().canvas)) { controls }
             } else {
                 presenter.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: 640)) {
                     BrainSettingsView(launchAtLogin: launch, notesFolder: notesFolder, meeting: workflow, localConnection: connection, inbox: inbox)
@@ -315,7 +315,7 @@ private struct BrainMenuView: View {
     let showInbox: () -> Void
 
     var body: some View {
-        let side = RecordingCircleSize.panelSide(canvas: display.canvas) - 16
+        let panelSize = RecordingCircleSize.panelSize(canvas: display.canvas)
         Group {
             ZStack {
                 VStack(spacing: 0) {
@@ -409,10 +409,7 @@ private struct BrainMenuView: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity)
-            .frame(height: side + (preview.active ? RecordingPanel.extraHeight : 0))
-        }
-        .onChange(of: preview.active) { _, active in
-            (NSApplication.shared.windows.first { $0 is RecordingPanel } as? RecordingPanel)?.updatePreviewSize(active)
+            .frame(height: panelSize.height - 16)
         }
         .background(.black)
         .overlay(alignment: .topTrailing) {

@@ -41,8 +41,7 @@ final class RecordingPanel: NSPanel {
         if isVisible { orderOut(nil); return }
         anchor = button
         display.update(screen: button.window?.screen)
-        updatePreviewSize(LivePreview.shared.active)
-        positionBelowAnchor()
+        resize(to: RecordingCircleSize.panelSize(canvas: display.canvas))
         makeKeyAndOrderFront(nil)
         startDismissalMonitors()
     }
@@ -69,13 +68,6 @@ final class RecordingPanel: NSPanel {
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
         localMonitor = nil
         globalMonitor = nil
-    }
-
-    static let extraHeight: CGFloat = 164
-
-    func updatePreviewSize(_ active: Bool) {
-        let side = RecordingCircleSize.panelSide(canvas: display.canvas)
-        resize(to: active ? NSSize(width: max(368, side), height: side + Self.extraHeight) : NSSize(width: side, height: side))
     }
 
     private func resize(to size: NSSize) {
