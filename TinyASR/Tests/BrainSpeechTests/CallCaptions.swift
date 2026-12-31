@@ -138,6 +138,25 @@ func splitCallEcho() {
     }
 }
 
+@Test func overlappingLoopbackPreservesUncertainWords() {
+    let mic = LiveSegment(system: false, start: 15.3, end: 20.4,
+        text: "The orange umbrella is on the kitchen table, our next meeting starts on Tuesday at 10.")
+    let mixed = LiveSegment(system: true, start: 15.3, end: 17.9,
+        text: "The orange umbrella is on the kitchen taste waiting.")
+    let tail = LiveSegment(system: true, start: 18.1, end: 20.3,
+        text: "Our next meeting starts on Tuesday at 10.")
+    let merged = LiveSegment.merged([mic, mixed, tail])
+    #expect(merged.count == 2)
+    #expect(merged.contains { $0.text == mixed.text })
+    let prefix = LiveSegment(system: true, start: 15.4, end: 19.4,
+        text: "The orange umbrella is on the kitchen table, our next meeting starts on Tuesday...")
+    let uncertain = LiveSegment(system: true, start: 19.9, end: 20.6, text: "Day of 10.")
+    #expect(LiveSegment.merged([mic, prefix, uncertain]).map(\.text) == [mic.text, uncertain.text])
+    let reply = LiveSegment(system: true, start: 19.9, end: 20.6, text: "No, at 11.")
+    #expect(LiveSegment.merged([mic, prefix, reply]).count == 3)
+    #expect(LiveSegment.merged([mic, prefix]).count == 2)
+}
+
 @Test("A late phrase on both inputs has a single, speech-relative timestamp",
       .enabled(if: ProcessInfo.processInfo.environment["BRAIN_CALL_FIXTURES"] != nil))
 @MainActor func lateLoopback() async throws {

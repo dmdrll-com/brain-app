@@ -58,6 +58,26 @@ extension LiveSegment {
                 }
                 for start in first..<parts.count {
                     guard ordered[parts[start]].start <= phrase.start + 0.45 else { break }
+                    // If overlapping speech corrupts one half of a loopback,
+                    // discard only the independently verified, verbatim half.
+                    // Keep the uncertain segment even if a few words repeat.
+                    if !phrase.system, keys[i].count >= 12, start + 1 < parts.count {
+                        let a = parts[start], b = parts[start + 1]
+                        let left = ordered[a], right = ordered[b]
+                        let gap = right.start - left.end
+                        if abs(right.end - phrase.end) <= 0.55, (0...0.8).contains(gap),
+                           left.end > phrase.start, right.start < phrase.end,
+                           keys[i].prefix(5).elementsEqual(keys[a].prefix(5)),
+                           keys[i].last == keys[b].last {
+                            if keys[a].count >= 8, keys[i].starts(with: keys[a]),
+                               keys[a].count * 5 >= keys[i].count * 4 {
+                                echoes.insert(a)
+                            }
+                            if keys[b].count >= 6, keys[i].suffix(keys[b].count).elementsEqual(keys[b]) {
+                                echoes.insert(b)
+                            }
+                        }
+                    }
                     var remaining = keys[i][...]
                     for end in start..<parts.count {
                         let part = parts[end]
