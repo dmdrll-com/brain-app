@@ -1,3 +1,5 @@
+import Foundation
+import ScreenCaptureKit
 @testable import BrainAppSupport
 import Testing
 
@@ -71,4 +73,29 @@ func pcmActivityDetection() {
     #expect(!reconnect(start.advanced(by: .seconds(75))))
     health.received(at: start.advanced(by: .seconds(76)))
     #expect(reconnect(start.advanced(by: .seconds(80))))
+}
+
+@Test func transientAudioStopRecoversBeforeMeetSuspends() {
+    let now = ContinuousClock.now
+    var health = SystemStreamHealth(now: now)
+    let error = NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.failedApplicationConnectionInterrupted.rawValue)
+    health.stopped(error)
+    #expect(!health.terminal)
+    let retry = health.needsReconnect(at: now)
+    #expect(retry)
+    health.stopped(error)
+    #expect(health.terminal)
+    let afterStop = health.needsReconnect(at: now.advanced(by: .seconds(10)))
+    #expect(!afterStop)
+}
+
+@Test func userOrSystemStopCannotBecomeWatchdogRestart() {
+    for code in [SCStreamError.Code.userStopped, .userDeclined, .systemStoppedStream, .missingEntitlements] {
+        var health = SystemStreamHealth()
+        health.stopped(NSError(domain: SCStreamErrorDomain, code: code.rawValue))
+        #expect(health.terminal)
+        let retry = health.needsReconnect(at: .now.advanced(by: .seconds(30)))
+        #expect(!retry)
+    }
+    #expect(!SystemStreamHealth.transient(NSError(domain: "other", code: SCStreamError.Code.internalError.rawValue)))
 }

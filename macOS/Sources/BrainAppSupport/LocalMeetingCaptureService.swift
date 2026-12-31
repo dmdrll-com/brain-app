@@ -168,13 +168,36 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
 struct SystemStreamHealth {
     private var lastFrame: ContinuousClock.Instant
     private var attempted = false
+    private var retryPending = false
+    private(set) var terminal = false
+
+    static func transient(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == SCStreamErrorDomain else { return false }
+        switch SCStreamError.Code(rawValue: ns.code) {
+        case .failedApplicationConnectionInvalid, .failedApplicationConnectionInterrupted,
+             .internalError, .failedToStart, .failedToStartAudioCapture:
+            return true
+        default:
+            return false
+        }
+    }
+
+    // A transient disconnect gets one retry before Meet pauses the session.
+    // User stops, denied permissions and unknown errors always stay stopped.
+    mutating func stopped(_ error: Error) {
+        retryPending = !terminal && !attempted && Self.transient(error)
+        terminal = !retryPending
+    }
+
     init(now: ContinuousClock.Instant = .now) { lastFrame = now }
     mutating func received(at now: ContinuousClock.Instant) {
         lastFrame = now
         attempted = false
     }
     mutating func needsReconnect(at now: ContinuousClock.Instant) -> Bool {
-        guard !attempted, lastFrame.duration(to: now) >= .seconds(4) else { return false }
+        guard !terminal, !attempted, retryPending || lastFrame.duration(to: now) >= .seconds(4) else { return false }
+        retryPending = false
         attempted = true
         return true
     }
@@ -197,8 +220,9 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
         let capture = SystemAudioCapture()
         do { try await capture.start() }
         catch {
-            guard CGPreflightScreenCaptureAccess() else { throw error }
+            guard SystemStreamHealth.transient(error), CGPreflightScreenCaptureAccess() else { throw error }
             try await Task.sleep(for: .milliseconds(500))
+            guard CGPreflightScreenCaptureAccess() else { throw error }
             try await capture.start()
         }
         capture.monitor = Task { [weak capture] in
@@ -245,12 +269,19 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
     // Only the monitor replaces the stream. Stop joins it before draining
     // the decoder so an old callback cannot enter the next session.
     private func recoverIfStalled() async {
-        guard errorLock.withLock({ health.needsReconnect(at: .now) }),
-              !Task.isCancelled, CGPreflightScreenCaptureAccess() else { return }
-        errorLock.withLock { current = nil; interrupted = true }
+        guard !Task.isCancelled, errorLock.withLock({
+            guard health.needsReconnect(at: .now) else { return false }
+            current = nil
+            interrupted = true
+            return true
+        }) else { return }
         try? await stream?.stopCapture()
         stream = nil
-        guard !Task.isCancelled, CGPreflightScreenCaptureAccess() else { return }
+        guard !Task.isCancelled else { return }
+        guard CGPreflightScreenCaptureAccess() else {
+            errorLock.withLock { stoppedError = LocalMeetingCaptureError.noCaptureChannel("System audio permission was revoked.") }
+            return
+        }
         do { try await start() }
         catch { errorLock.withLock { stoppedError = error } }
     }
@@ -284,6 +315,12 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        errorLock.withLock { if current === stream { stoppedError = error } }
+        errorLock.withLock {
+            guard current === stream else { return }
+            current = nil
+            interrupted = true
+            health.stopped(error)
+            if health.terminal { stoppedError = error }
+        }
     }
 }
