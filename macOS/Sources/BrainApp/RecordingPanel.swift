@@ -3,105 +3,64 @@ import BrainCore
 import BrainAppSupport
 import SwiftUI
 
-/// A menu-bar surface with four identical corners and no popover arrow.
+/// Keep the same system arrow, sizing and dismissal behavior as Sol on macOS.
 @MainActor
-final class RecordingPanel: NSPanel {
-    private weak var anchor: NSStatusBarButton?
-    private let display = RecordingDisplaySize()
-    private var localMonitor: Any?
-    private var globalMonitor: Any?
+final class RecordingPanel {
+    static let size = NSSize(width: 400, height: 610)
+    let popover = NSPopover()
+    private let fallback = AppWindowPresenter()
 
-    init<Content: View>(content: Content) {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 144, height: 144),
-                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        let hosting = NSHostingView(rootView: AnyView(content.clipShape(RoundedRectangle(cornerRadius: 18))))
-        // AppKit owns the panel frame. Hosting-driven window resizing can recurse
-        // through NSHostingView.windowDidLayout on macOS 26.
+    init() {
+        popover.behavior = .transient
+        popover.animates = false
+        popover.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    func install<Content: View>(_ content: Content) {
+        let hosting = NSHostingController(rootView: AnyView(content))
+        // Updating the timer or live captions must never resize the panel.
         hosting.sizingOptions = []
-        hosting.autoresizingMask = [.width, .height]
-        hosting.frame = NSRect(origin: .zero, size: frame.size)
-        contentView = hosting
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        isReleasedWhenClosed = false
-        // Status-item clicks must work while another app owns activation.
-        // Activation-policy changes used to hide this panel during its own show.
-        hidesOnDeactivate = false
-        isFloatingPanel = true
-        level = .popUpMenu
-        collectionBehavior = [.transient, .moveToActiveSpace, .fullScreenAuxiliary]
-        title = "Brain"
+        popover.contentViewController = hosting
+        popover.contentSize = Self.size
     }
 
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-
-    func toggle(below button: NSStatusBarButton) {
-        if isVisible { orderOut(nil); return }
-        anchor = button
-        display.update(screen: button.window?.screen)
-        resize(to: RecordingCircleSize.panelSize(canvas: display.canvas))
-        makeKeyAndOrderFront(nil)
-        startDismissalMonitors()
-    }
-
-    override func cancelOperation(_ sender: Any?) { orderOut(sender) }
-
-    override func resignKey() {
-        super.resignKey()
-        // Let the status-item action toggle the existing panel before dismissing it.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isKeyWindow else { return }
-            self.orderOut(nil)
-        }
-    }
-
-    override func orderOut(_ sender: Any?) {
-        super.orderOut(sender)
-        stopDismissalMonitors()
-        WindowActivationController.shared.requestRefresh()
-    }
-
-    private func stopDismissalMonitors() {
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        localMonitor = nil
-        globalMonitor = nil
-    }
-
-    private func resize(to size: NSSize) {
-        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
-        let target = size
-        if frame.size != target { setContentSize(target) }
-        positionBelowAnchor()
-    }
-
-    private func positionBelowAnchor() {
-        guard let anchor, let window = anchor.window, let screen = window.screen else { return }
-        let rect = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-        let available = screen.visibleFrame
-        let x = min(max(rect.maxX - frame.width, available.minX), max(available.minX, available.maxX - frame.width))
-        let y = max(available.minY, rect.minY - frame.height - 6)
-        setFrameOrigin(NSPoint(x: x, y: y))
-    }
-
-    private func startDismissalMonitors() {
-        stopDismissalMonitors()
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self, event.window !== self else { return }
-                if let anchor = self.anchor, let window = anchor.window {
-                    let rect = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-                    if rect.contains(NSEvent.mouseLocation) { return }
-                }
-                self.orderOut(nil)
+    func present(at button: NSStatusBarButton?) {
+        guard !popover.isShown else { return }
+        // Finder can reopen Brain when the status item is hidden behind a notch.
+        guard let button, let window = button.window, let screen = window.screen,
+              window.isVisible, screen.frame.intersects(window.frame) else {
+            if let hosting = popover.contentViewController as? NSHostingController<AnyView> {
+                fallback.show(title: "Brain", defaultSize: Self.size) { hosting.rootView }
             }
-            return event
+            return
         }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.orderOut(nil) }
+        if fallback.isVisible { fallback.close() }
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func close() {
+        if popover.isShown { popover.performClose(nil) }
+        if fallback.isVisible { fallback.close() }
+    }
+}
+
+struct BrainFooter: View {
+    static let site = URL(string: "https://brain.dmdrll.com/")!
+    static func title(bundle: Bundle = .main) -> String {
+        "brain.dmdrll.com · \(AppVersion.number(bundle: bundle))"
+    }
+
+    var body: some View {
+        Link(destination: Self.site) {
+            Text(verbatim: Self.title())
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("brain.version")
     }
 }
 

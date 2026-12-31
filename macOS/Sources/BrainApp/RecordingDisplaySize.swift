@@ -8,12 +8,6 @@ struct RecordingCircleSize {
     static let visibleFraction = 0.9 // mark() insets the white circle by 5% on each edge.
     static let fallbackPointsPerMillimeter = 72.0 / 25.4
 
-    // Reserve the timer and both caption rows even before recording starts.
-    static func panelSize(canvas: CGFloat) -> NSSize {
-        let side = max(144, canvas + 72) + 16
-        return NSSize(width: max(368, side), height: side + 164)
-    }
-
     static func canvas(pointsWide: Double, millimetersWide: Double) -> Double {
         let density = pointsWide / millimetersWide
         let usable = density.isFinite && density > 0 && millimetersWide > 0

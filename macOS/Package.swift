@@ -35,6 +35,10 @@ let package = Package(
             dependencies: ["BrainMobileCore"]
         ),
         .testTarget(
+            name: "BrainAppTests",
+            dependencies: ["BrainApp", "BrainAppSupport", "BrainCore"]
+        ),
+        .testTarget(
             name: "BrainAppSupportTests",
             dependencies: ["BrainAppSupport"]
         )

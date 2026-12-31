@@ -14,6 +14,7 @@ struct AppWindowPresenterTests {
         }
 
         #expect(presenter.isVisible)
+        #expect(NSApp.activationPolicy() == .accessory)
         #expect(presenter.presentedTitle == "Brain Settings")
 
         presenter.close()
@@ -24,7 +25,15 @@ struct AppWindowPresenterTests {
         }
 
         #expect(presenter.isVisible)
+        #expect(NSApp.activationPolicy() == .accessory)
         #expect(presenter.presentedTitle == "Meeting review")
         presenter.close()
+        presenter.show(title: "Inbox", defaultSize: NSSize(width: 900, height: 620)) {
+            Text("Empty Inbox")
+        }
+        #expect(presenter.isVisible)
+        #expect(NSApp.activationPolicy() == .accessory)
+        presenter.close()
+        #expect(NSApp.activationPolicy() == .accessory)
     }
 }

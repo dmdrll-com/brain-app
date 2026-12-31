@@ -42,7 +42,7 @@ struct BrainApp: App {
         } else { isolatedRoot = qa?.applicationSupportRoot ?? smokeRoot }
         let launch = LaunchAtLoginController()
         let presenter = AppWindowPresenter()
-        let controlsPresenter = AppWindowPresenter()
+        let panel = RecordingPanel()
         let reviewPresenter = AppWindowPresenter()
         let inboxPresenter = AppWindowPresenter()
         let preferences = isolatedRoot == nil || sandboxQA ? UserDefaults.standard : UserDefaults(suiteName: "\(Bundle.main.bundleIdentifier ?? "Brain").isolated")!
@@ -87,9 +87,7 @@ struct BrainApp: App {
                 }
                 return
             }
-            NSApplication.shared.windows.first { $0 is RecordingPanel }?.orderOut(nil)
-            inboxPresenter.show(title: "Inbox", defaultSize: NSSize(width: 900, height: 620), undoManager: inbox.deletionUndoManager,
-                                participatesInApplicationSwitcher: true) {
+            inboxPresenter.show(title: "Inbox", defaultSize: NSSize(width: 900, height: 620), undoManager: inbox.deletionUndoManager) {
                 InboxView(inbox: inbox, recordings: workflow, hasRecording: { id in workflow.meetDrafts.contains { $0.id.rawValue == id } },
                     canDeleteRecording: { !workflow.isProcessing(MeetingID(rawValue: $0)) },
                     recordingReportSource: { workflow.transcriptionProblemReportSource(for: MeetingID(rawValue: $0)) },
@@ -112,14 +110,18 @@ struct BrainApp: App {
         _meeting = StateObject(wrappedValue: workflow)
         _launchAtLogin = StateObject(wrappedValue: launch)
         _settingsWindow = StateObject(wrappedValue: presenter)
-        let controls = BrainMenuView(meeting: workflow, launchAtLogin: launch, notesFolder: notesFolder, settingsWindow: presenter, localConnection: connection, inbox: inbox, showInbox: showInbox)
-        _menuBar = StateObject(wrappedValue: BrainMenuBarController(meeting: workflow, content: controls) {
+        let controls = BrainMenuView(meeting: workflow, launchAtLogin: launch, notesFolder: notesFolder,
+                                     settingsWindow: presenter, localConnection: connection, inbox: inbox,
+                                     showInbox: showInbox, closePanel: { [weak panel] in panel?.close() })
+        panel.install(controls)
+        let menu = BrainMenuBarController(meeting: workflow, panel: panel) {
             if workflow.phase == .failed {
                 reviewPresenter.show(title: "Transcript", defaultSize: NSSize(width: 760, height: 680)) {
                     MeetingReviewView(meeting: workflow, close: { reviewPresenter.close() })
                 }
             } else { Task { await inbox.refresh() } }
-        })
+        }
+        _menuBar = StateObject(wrappedValue: menu)
         appDelegate.refreshInbox = {
             if notesFolder.isSetupComplete { Task { await inbox.refresh() } }
         }
@@ -127,7 +129,8 @@ struct BrainApp: App {
         appDelegate.showControls = {
             if notesFolder.isSetupComplete {
                 Task { await inbox.refresh() }
-                controlsPresenter.show(title: "Brain", defaultSize: RecordingCircleSize.panelSize(canvas: RecordingDisplaySize().canvas)) { controls }
+                // The status item may still have a zero-sized frame during launch.
+                Task { @MainActor in menu.present() }
             } else {
                 presenter.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: 640)) {
                     BrainSettingsView(launchAtLogin: launch, notesFolder: notesFolder, meeting: workflow, localConnection: connection, inbox: inbox)
@@ -144,7 +147,7 @@ struct BrainApp: App {
                     VStack {
                         Text(qa == nil ? "Isolated verification: no vault selected; Meet automation off." : "Internal QA: real monitor; no vault or saved opt-in; production audio permissions required.").font(.headline).padding()
                         HStack(alignment: .top) {
-                            BrainMenuView(meeting: workflow, launchAtLogin: launch, notesFolder: notesFolder, settingsWindow: presenter, localConnection: connection, inbox: inbox, showInbox: showInbox)
+                            controls
                             BrainSettingsView(launchAtLogin: launch, notesFolder: notesFolder, meeting: workflow, localConnection: connection, inbox: inbox)
                         }
                     }
@@ -163,16 +166,16 @@ struct BrainApp: App {
 /// Supported AppKit status item persistence is shared by both Mac packaging entry points.
 @MainActor
 final class BrainMenuBarController: NSObject, ObservableObject {
-    private let item: NSStatusItem
-    private var panel: RecordingPanel?
-    private let content: AnyView
+    let item: NSStatusItem
+    private let panel: RecordingPanel
     private var phaseSubscription: AnyCancellable?
 
-    init<Content: View>(meeting: MeetingWorkflowController, content: Content, showReview: @escaping @MainActor () -> Void) {
+    init(meeting: MeetingWorkflowController, panel: RecordingPanel, showReview: @escaping @MainActor () -> Void) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        self.content = AnyView(content)
+        self.panel = panel
         super.init()
         item.autosaveName = (Bundle.main.bundleIdentifier ?? "Brain") + ".main-status"
+        item.button?.setAccessibilityLabel("Brain")
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
         let applicationIcon = NSApplication.shared.applicationIconImage
@@ -201,11 +204,13 @@ final class BrainMenuBarController: NSObject, ObservableObject {
         return image
     }
 
+    func present() {
+        panel.present(at: item.button)
+    }
+
     @objc private func togglePopover() {
-        guard let button = item.button else { return }
-        let panel = panel ?? RecordingPanel(content: content)
-        self.panel = panel
-        panel.toggle(below: button)
+        if panel.popover.isShown { panel.close() }
+        else { present() }
     }
 }
 
@@ -223,7 +228,7 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) { refreshInbox?() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        _ = WindowActivationController.shared
+        NSApp.setActivationPolicy(.accessory)
         // Explicit Finder launch must remain usable even when the menu bar is crowded.
         let loginLaunch = NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
@@ -236,8 +241,10 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showControls?()
-        return true
+        return false
     }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if terminationPending { return .terminateLater }
@@ -273,7 +280,8 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
                 self?.completeTermination(sender)
             }
         }
-        if let window = sender.keyWindow ?? sender.windows.first(where: { $0.isVisible }) {
+        // A transient popover can disappear while the confirmation is open.
+        if let window = sender.keyWindow, window.styleMask.contains(.titled) {
             alert.beginSheetModal(for: window, completionHandler: respond)
         } else {
             DispatchQueue.main.async { respond(alert.runModal()) }
@@ -289,7 +297,7 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
 
 }
 
-private struct BrainMenuView: View {
+struct BrainMenuView: View {
     @StateObject private var display = RecordingDisplaySize()
     @ObservedObject private var preview = LivePreview.shared
     @FocusState private var recordingButtonFocused: Bool
@@ -300,113 +308,133 @@ private struct BrainMenuView: View {
     @ObservedObject var localConnection: MeetLocalConnectionController
     @ObservedObject var inbox: InboxController
     let showInbox: () -> Void
+    let closePanel: () -> Void
+
+    private var canvas: CGFloat { min(display.canvas, 216) }
 
     var body: some View {
-        let panelSize = RecordingCircleSize.panelSize(canvas: display.canvas)
-        Group {
-            ZStack {
-                VStack(spacing: 0) {
-                    ZStack {
-                        if meeting.canStop {
-                            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                                let elapsed = meeting.recordingElapsed() ?? 0
-                                Text(timerText(elapsed))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                    .accessibilityLabel(meeting.phase == .paused ? "Recording paused" : "Recorded time")
-                                    .accessibilityValue(timerText(elapsed))
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 68, height: 24)
-                            .allowsHitTesting(false)
-                        }
-                        Color.clear.frame(height: 0)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    ZStack {
-                        Button {
-                            Task {
-                                if meeting.canStop { await meeting.stopAndProcess(waitForProcessing: false) }
-                                else {
-                                    meeting.reset()
-                                    await meeting.start(title: meeting.detectedMeetingTitle)
-                                }
-                            }
-                        } label: {
-                            Image(nsImage: BrainMenuBarController.mark(recording: meeting.phase == .recording, size: display.canvas))
-                                .frame(width: display.canvas, height: display.canvas)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .focused($recordingButtonFocused)
-                        .focusEffectDisabled()
-                        .overlay {
-                            if recordingButtonFocused {
-                                Circle()
-                                    .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1)
-                                    .padding(display.canvas * 0.05)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .help(buttonTitle)
-                        .accessibilityLabel(buttonTitle)
-                        .disabled((!notesFolder.isSetupComplete && !meeting.canStop) || meeting.phase == .starting || (meeting.phase == .processing && !meeting.canStart))
+        // Overlays keep the recording button centered even with two full caption rows.
+        recordingButton
+            .overlay(alignment: .top) {
+                if meeting.canStop {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let elapsed = timerText(meeting.recordingElapsed() ?? 0)
+                        Text(elapsed)
+                            .font(.title2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(meeting.phase == .paused ? "Recording paused" : "Recorded time")
+                            .accessibilityValue(elapsed)
                     }
                     .fixedSize()
-                    ZStack {
-                        if preview.active {
-                            LiveCaptions(preview:preview)
-                        }
-                        Color.clear.frame(height: 0)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.bottom, 16)
+                    .alignmentGuide(.top) { $0[.bottom] }
+                    .allowsHitTesting(false)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                ZStack {
-                    HStack {
-                        Button {
-                            NSApplication.shared.windows.first { $0 is RecordingPanel }?.orderOut(nil)
-                            settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
-                                BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
-                            }
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .frame(width: 28, height: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .help("Settings")
-                        .accessibilityLabel("Settings")
-                        .buttonStyle(.plain)
-                        Spacer()
-                        Button {
-                            NSApplication.shared.terminate(nil)
-                        } label: {
-                            Text("Quit")
-                                .frame(minWidth: 44, minHeight: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .frame(height: 28)
-                .frame(maxHeight: .infinity, alignment: .bottom)
             }
-            .padding(8)
             .frame(maxWidth: .infinity)
-            .frame(height: panelSize.height - 16)
+            .overlay(alignment: .bottom) {
+                if preview.active {
+                    LiveCaptions(preview: preview)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 16)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .alignmentGuide(.bottom) { $0[.top] }
+                }
+            }
+            .frame(width: RecordingPanel.size.width, height: RecordingPanel.size.height)
+            .overlay(alignment: .top) { header }
+            .overlay(alignment: .bottom) { footer }
+            .background(Color(white: 0.052).ignoresSafeArea())
+            .environment(\.colorScheme, .dark)
+            .background(RecordingScreenObserver { display.update(screen: $0) }.frame(width: 0, height: 0))
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Brain").font(.system(size: 28, weight: .semibold))
+            Spacer()
+            Button {
+                closePanel()
+                showInbox()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "tray").font(.title2)
+                    if !inbox.items.isEmpty { Text(inbox.items.count.formatted()).monospacedDigit() }
+                }
+                .frame(minWidth: 32, minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open Inbox")
+            .accessibilityLabel("Inbox")
+            .accessibilityValue(inbox.items.count.formatted())
+            .accessibilityIdentifier("brain.inbox")
         }
-        .background(.black)
-        .overlay(alignment: .topTrailing) {
-            Button(action: showInbox) {
-                Label("\(inbox.items.count)", systemImage: "tray")
-                    .font(.caption).padding(6)
-            }.buttonStyle(.plain).help("Open Inbox").accessibilityLabel("Inbox")
+        .padding(.horizontal, 24)
+        .padding(.top, 36)
+    }
+
+    private var recordingButton: some View {
+        Button {
+            Task {
+                if meeting.canStop { await meeting.stopAndProcess(waitForProcessing: false) }
+                else {
+                    meeting.reset()
+                    await meeting.start(title: meeting.detectedMeetingTitle)
+                }
+            }
+        } label: {
+            Image(nsImage: BrainMenuBarController.mark(recording: meeting.phase == .recording, size: canvas))
+                .frame(width: canvas, height: canvas)
+                .contentShape(Circle())
         }
-        .environment(\.colorScheme, .dark)
-        .background(RecordingScreenObserver { display.update(screen: $0) }.frame(width: 0, height: 0))
+        .buttonStyle(.plain)
+        .focused($recordingButtonFocused)
+        .focusEffectDisabled()
+        .overlay {
+            if recordingButtonFocused {
+                Circle()
+                    .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1)
+                    .padding(canvas * 0.05)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .help(buttonTitle)
+        .accessibilityLabel(buttonTitle)
+        .disabled((!notesFolder.isSetupComplete && !meeting.canStop) || meeting.phase == .starting || (meeting.phase == .processing && !meeting.canStart))
+        .accessibilityIdentifier("brain.recording.toggle")
+    }
+
+    private var footer: some View {
+        ZStack {
+            BrainFooter().padding(.horizontal, 56)
+            HStack {
+                Button {
+                    closePanel()
+                    settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
+                        BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
+                    }
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.title2)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .help("Settings")
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("brain.settings")
+                Spacer()
+                Button {
+                    NSApp.terminate(nil)
+                } label: {
+                    Text("Quit").frame(minWidth: 44, minHeight: 32).contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 14)
     }
 
     private func timerText(_ elapsed: TimeInterval) -> String {
@@ -892,10 +920,15 @@ private struct ChannelBadge: View {
 }
 
 enum AppVersion {
+    static func number(bundle: Bundle = .main) -> String {
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return build.map { "\(version) (\($0))" } ?? version
+    }
+
     static var text: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        return build.map { "Version \(version) (\($0))" } ?? version
+        let number = number()
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") == nil ? number : "Version \(number)"
     }
 }
 

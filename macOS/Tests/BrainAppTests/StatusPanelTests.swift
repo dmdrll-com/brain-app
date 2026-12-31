@@ -1,0 +1,99 @@
+import AppKit
+@testable import BrainApp
+import BrainAppSupport
+import BrainCore
+import SwiftUI
+import Testing
+
+@MainActor
+struct StatusPanelTests {
+    @Test func footerUsesBundleMetadata() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).bundle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "test.brain.panel", "CFBundleVersion": "987", "CFBundleShortVersionString": "1.2.3"]
+        try PropertyListEncoder().encode(info).write(to: root.appendingPathComponent("Info.plist"))
+        let bundle = try #require(Bundle(url: root))
+        #expect(BrainFooter.title(bundle: bundle) == "brain.dmdrll.com · 1.2.3 (987)")
+        #expect(BrainFooter.site.absoluteString == "https://brain.dmdrll.com/")
+    }
+
+    // Exercise Brain's status item, not a separate mock panel. No recording or call monitoring.
+    @Test func statusItemReopensAnchoredPanelWithoutStartingCapture() async throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        if !app.isRunning { app.finishLaunching() }
+        let suite = "Brain.Panel.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let notes = root.appendingPathComponent("Inbox", isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        let folder = TranscriptsFolderController(defaults: defaults, defaultFolderURL: notes)
+        try folder.select(notes)
+        try folder.completeSetup()
+        let workflow = MeetingWorkflowController(applicationSupportRoot: root, transcriptsFolderURL: notes,
+            useDefaultVaultRoot: false, productMetrics: ProductMetrics(url: root.appendingPathComponent("metrics.json"), environment: "testing"),
+            permissionsReady: { false }, monitorMeet: false, automationDefaults: defaults)
+        let panel = RecordingPanel()
+        let status = BrainMenuBarController(meeting: workflow, panel: panel, showReview: {})
+        let popover = panel.popover
+        defer {
+            panel.close()
+            NSStatusBar.system.removeStatusItem(status.item)
+        }
+        panel.install(BrainMenuView(meeting: workflow, launchAtLogin: LaunchAtLoginController(),
+            notesFolder: folder, settingsWindow: AppWindowPresenter(),
+            localConnection: MeetLocalConnectionController(workflow: workflow, extensionID: "", namespace: suite, enabled: false),
+            inbox: InboxController(inboxURL: notes, defaults: defaults, stateRoot: root), showInbox: {},
+            closePanel: { [weak panel] in panel?.close() }))
+        let button = try #require(status.item.button)
+        #expect(button.image != nil)
+        #expect(!popover.animates)
+        #expect(popover.behavior == .transient)
+        #expect(popover.contentSize == NSSize(width: 400, height: 610))
+        #expect(!popover.isShown)
+        func settle(_ condition: () -> Bool) async throws {
+            for _ in 0..<60 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(40))
+            }
+        }
+        // AppKit initially supplies a zero-height proxy until the status item has a screen.
+        try await settle {
+            button.window?.isVisible == true && button.window?.screen != nil && (button.window?.frame.height ?? 0) > 0
+        }
+        let anchorWindow = try #require(button.window)
+        let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        for _ in 0..<3 {
+            button.performClick(nil)
+            try await settle { popover.isShown }
+            try #require(popover.isShown)
+            let view = try #require(popover.contentViewController?.view)
+            view.layoutSubtreeIfNeeded()
+            let window = try #require(view.window)
+            #expect(window.isVisible)
+            #expect(window.frame.minX <= anchor.midX && anchor.midX <= window.frame.maxX)
+            #expect(window.frame.midY < anchor.minY)
+            #expect(view.bounds.size == NSSize(width: 400, height: 610))
+            #expect(popover.positioningRect == button.bounds)
+            #expect(app.activationPolicy() == .accessory)
+            status.present()
+            #expect(popover.isShown)
+            button.performClick(nil)
+            try await settle { !popover.isShown }
+            #expect(!popover.isShown)
+        }
+        status.present()
+        try await settle { popover.isShown }
+        #expect(popover.isShown)
+        panel.close()
+        try await settle { !popover.isShown }
+        #expect(!popover.isShown)
+        #expect(workflow.phase == .idle)
+        #expect(app.activationPolicy() == .accessory)
+    }
+}
