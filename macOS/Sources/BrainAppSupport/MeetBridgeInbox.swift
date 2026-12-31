@@ -31,7 +31,7 @@ public struct MeetBridgeInbox: Sendable {
                   let value = try? JSONDecoder().decode(MeetBridgeSnapshot.self, from: data),
                   UUID(uuidString: value.profile) != nil, value.tab >= 0, value.tab < 2_147_483_648,
                   url.lastPathComponent == "\(value.profile.lowercased())-\(value.tab).json",
-                  value.code.range(of: "^[a-z]{3}-[a-z]{4}-[a-z]{3}$", options: .regularExpression) != nil,
+                  value.validIdentity,
                   ["joined", "unknown", "disconnected", "left"].contains(value.state),
                   value.title.count <= 200, value.participants.count <= 100,
                   value.participants.allSatisfy({ $0.count <= 200 }) else { return nil }

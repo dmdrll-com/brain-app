@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Brain browser control checks</title>
+<main></main><pre></pre>
+<script src="../extension/web-calls.js"></script>
+<script>
+const fixture = document.querySelector("main"), results = document.querySelector("pre");
+function verify(service, expected, html, scenario) {
+  fixture.innerHTML = html;
+  results.textContent += (brainWebCalls.joined(fixture,service) === expected ? "PASS " : "FAIL ") + scenario + "\n";
+}
+const zoom = '<div class="footer__inner"><button class="footer__leave-btn">Leave</button><button class="audio-option">Mute</button></div>';
+const teams = '<button id="hangup-button"></button><button id="microphone-button"></button>';
+const telegram = '<div class="Modal"><button><i class="icon-phone-discard">End</i></button><span class="status">00:02</span></div>';
+verify("zoom",true,zoom,"Zoom joined");
+verify("zoom",false,zoom+'<div class="waiting-room-container">Wait</div>',"Zoom waiting");
+verify("zoom",false,'<button class="footer__leave-btn"></button>',"Zoom leave alone");
+verify("teams",true,teams,"Teams joined");
+verify("teams",false,teams+'<button data-tid="prejoin-join-button"></button>',"Teams prejoin");
+verify("teams",false,'<div hidden>'+teams+'</div>',"Teams hidden");
+verify("telegram",true,telegram,"Telegram A connected");
+verify("telegram",true,'<div class="popup-call"><button class="tgico-endcall_filled">End</button><span class="call-subtitle">1:00:06</span></div>',"Telegram K connected");
+verify("telegram",false,telegram.replace("00:02","Ringing"),"Telegram dialing");
+verify("telegram",false,'<div>Call 00:02</div>',"Telegram chat");
+fixture.replaceChildren();
+</script>

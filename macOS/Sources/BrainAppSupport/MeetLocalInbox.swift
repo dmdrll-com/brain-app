@@ -25,8 +25,7 @@ struct MeetLocalInbox: Sendable {
             let snapshot = try JSONDecoder().decode(MeetBridgeSnapshot.self, from: body)
             guard snapshot.version == 1, snapshot.profile == identity.profile,
                   snapshot.tab >= 0, snapshot.tab < 2_147_483_648, snapshot.isFresh(at: now),
-                  snapshot.code.utf8.count == 12,
-                  snapshot.code.range(of: "^[a-z]{3}-[a-z]{4}-[a-z]{3}$", options: .regularExpression) != nil,
+                  snapshot.validIdentity,
                   ["joined", "unknown", "disconnected", "left"].contains(snapshot.state),
                   snapshot.title.count <= 200, snapshot.participants.count <= 100,
                   snapshot.participants.allSatisfy({ $0.count <= 200 }) else { throw CocoaError(.fileReadCorruptFile) }

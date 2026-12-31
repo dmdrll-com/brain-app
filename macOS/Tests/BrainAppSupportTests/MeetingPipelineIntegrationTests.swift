@@ -324,3 +324,43 @@ func liveNoteUpdates() throws {
     #expect(throws: (any Error).self) { try writer.update(record: note, folder: folder, filename: "later.md") }
     #expect(try String(contentsOf: next, encoding: .utf8).hasSuffix("Owner edit"))
 }
+
+@MainActor
+@Test("Web calls need independent consent, write text and respect Stop", arguments: WebCallService.allCases)
+func webCallTranscription(service: WebCallService) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let inbox = root.appendingPathComponent("Inbox")
+    try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+    let controller = MeetingWorkflowController(applicationSupportRoot: root, transcriptsFolderURL: inbox,
+        useDefaultVaultRoot: false, productMetrics: ProductMetrics(url: root.appendingPathComponent("metrics.json")),
+        capture: TextOnlyCapture(), permissionsReady: { true }, monitorMeet: false, managedMeetBridge: true)
+    let identity = try MeetLocalIdentity(profile: UUID().uuidString, extensionID: String(repeating: "a", count: 32))
+    let code = service.rawValue + ":" + String(repeating: "a", count: 32)
+    func send(_ state: String, title: String? = nil) async throws {
+        let event: [String: Any] = ["type": "snapshot", "version": 1, "extensionVersion": "0.2.0",
+            "profile": identity.profile, "tab": 7, "code": code, "title": title ?? service.name,
+            "state": state, "participants": [], "receivedAt": Date().timeIntervalSince1970]
+        _ = try await controller.acceptLocalChromeMessage(JSONSerialization.data(withJSONObject: event), identity: identity)
+    }
+    await #expect(throws: (any Error).self) { try await send("joined", title: "Unexpected metadata") }
+    controller.setAutomaticMeetRecording(true)
+    try await send("joined")
+    #expect(!controller.canStop)
+    controller.setAutomaticMeetRecording(false)
+    controller.setWebAutomation(service, enabled: true)
+    try await send("joined")
+    try #require(controller.canStop)
+    try await send("disconnected")
+    #expect(controller.phase == .paused)
+    try await send("joined")
+    #expect(controller.phase == .recording)
+    await controller.stopAndProcess()
+    try await send("joined")
+    #expect(!controller.canStop)
+    try await send("left")
+    let notes = try FileManager.default.contentsOfDirectory(atPath: inbox.path).filter { $0.hasSuffix(".md") }
+    #expect(notes.count == 1)
+    let files = try FileManager.default.subpathsOfDirectory(atPath: root.path)
+    #expect(!files.contains { ["caf", "wav", "m4a", "aiff", "pcm"].contains(URL(fileURLWithPath: $0).pathExtension) })
+}

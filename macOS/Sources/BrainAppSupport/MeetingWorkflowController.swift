@@ -73,6 +73,21 @@ public final class MeetingWorkflowController: ObservableObject {
     @Published public private(set) var deletedDrafts: [MeetLocalDraft] = []
     @Published public private(set) var meetDrafts: [MeetLocalDraft] = []
     @Published public private(set) var unprocessedRecordings: [UnprocessedRecording] = []
+    @Published public private(set) var enabledWebServices: Set<WebCallService> = []
+    private var anyWebAutomation: Bool { meetAutomationEnabled || !enabledWebServices.isEmpty }
+
+    public func setWebAutomation(_ service: WebCallService, enabled: Bool) {
+        guard usesManagedMeetBridge else { return }
+        if enabled { enabledWebServices.insert(service) } else { enabledWebServices.remove(service) }
+        automationDefaults?.set(enabledWebServices.map(\.rawValue).sorted(), forKey: "BrainWebCalls")
+        Task { await pollMeet() }
+    }
+
+    private func allowsWebCall(_ code: String) -> Bool {
+        if let service = WebCallService(code: code) { return enabledWebServices.contains(service) }
+        return meetAutomationEnabled
+    }
+
     @Published public private(set) var meetAutomationEnabled = false
     @Published public private(set) var meetAutomationStatus = "Meet automation is off."
     @Published public private(set) var meetProfiles: [String] = []
@@ -211,6 +226,7 @@ public final class MeetingWorkflowController: ObservableObject {
             (automationDefaults?.stringArray(forKey: "BrainStoppedNativeCalls") ?? []).compactMap(NativeCallApplication.init(rawValue:))))
         faceTimeVisualCallActive = automationDefaults?.bool(forKey: "BrainFaceTimeVisualCallActive") == true
         if managedMeetBridge {
+            enabledWebServices = Set((automationDefaults?.stringArray(forKey: "BrainWebCalls") ?? []).compactMap(WebCallService.init(rawValue:)))
             let savedAutomation = automationDefaults?.object(forKey: "BrainAutomaticallyRecordMeet")
             let hasLegacyFolder = automationDefaults?.object(forKey: "BrainMeetBridgeBookmark") != nil
             let legacyDefault = hasLegacyFolder
@@ -352,6 +368,7 @@ public final class MeetingWorkflowController: ObservableObject {
         pendingMeetTitle = meet.flatMap { _ in MeetMeetingTitle.metadata(title) }
         if let meet {
             meetContext = MeetCaptureContext(title: usesManagedMeetBridge ? (pendingMeetTitle ?? "") : meet.title, participants: meet.participants)
+            if let service = meet.webService { meetContext?.source = service.name + " via Chrome" }
         } else if let nativeApplication {
             meetContext = MeetCaptureContext(title: "\(nativeApplication.name) meeting", participants: [])
         } else { meetContext = nil }
@@ -379,7 +396,7 @@ public final class MeetingWorkflowController: ObservableObject {
             checkpoint(newRecord, package: packageURL, offset: 0)
             warnings = started.warnings
             if nativeApplication != nil { warnings.append("System audio can include other Mac applications. Automatic transcription follows local call detection.") }
-            if automaticMeeting { warnings.append("System audio can include other Mac applications. Only joined Meet proof controls when capture runs.") }
+            if automaticMeeting { warnings.append("System audio can include other Mac applications. Capture requires a confirmed browser call.") }
             phase = .recording
             productMetrics.record(.stepCompleted, step: "capture_started", outcome: "success")
             let channels = started.channels.map(Self.channelName).joined(separator: " + ")
@@ -1332,7 +1349,7 @@ extension MeetingWorkflowController {
         case .starting, .processing: state = "processing"
         case .failed: state = "error"
         default:
-            if !meetAutomationEnabled { state = "automation-off" }
+            if !anyWebAutomation { state = "automation-off" }
             else if !recordingPermissionsReady { state = "permissions-needed" }
             else if conflict { state = "conflict" }
             else if joined.contains(where: { manuallyStoppedCalls["\($0.profile)/\($0.code)"] != nil }) { state = "stopped" }
@@ -1568,7 +1585,7 @@ extension MeetingWorkflowController {
     }
 
     private func automaticProofReady() -> Bool {
-        guard meetAutomationEnabled, lifecycleReady, permissionsReady() else { return false }
+        guard let active = meetLifecycle.activeCode, allowsWebCall(active), lifecycleReady, permissionsReady() else { return false }
         if usesManagedMeetBridge && !meetInbox.connections().contains(where: { $0.profile == selectedMeetProfile }) { return false }
         let allJoined = meetInbox.snapshots().filter { $0.isFresh(at: Date()) && $0.state == "joined" }
         if usesManagedMeetBridge && Set(allJoined.map(\.profile)).count > 1 { return false }
@@ -1614,7 +1631,7 @@ extension MeetingWorkflowController {
         pollInFlight = true
         defer { pollInFlight = false }
         guard nativeCallApplication == nil else { return }
-        guard meetAutomationEnabled || meetLifecycle.activeCode != nil else { return }
+        guard anyWebAutomation || meetLifecycle.activeCode != nil else { return }
         if automaticMeeting && phase == .recording && capture.hasCaptureFailure {
             meetLifecycle.suppress(captureOpen: true)
             await pauseAutomaticCapture(reason: "Audio capture interrupted; manual intervention required")
@@ -1628,19 +1645,23 @@ extension MeetingWorkflowController {
         let ready = isTranscriptsFolderReady && lifecycleReady && (isVaultConfigured || usesManagedMeetBridge) && permissionsReady() && !conflictingProfiles && connectionReady
         let finishedAutomatic = (automaticMeeting || usesManagedMeetBridge) && (canReplaceFinishedSession || (phase == .processing && canStart))
         let canConsume = phase == .idle || finishedAutomatic || (automaticMeeting && (phase == .recording || phase == .paused))
-        let action = meetLifecycle.update(snapshots: captureSnapshots, profile: selectedMeetProfile,
-                                         enabled: meetAutomationEnabled, ready: ready && canConsume, at: Date())
-        if meetAutomationEnabled && !ready {
-            if conflictingProfiles { meetAutomationStatus = "More than one Meet profile is in a call. Leave the other call to continue." }
+        // Disabled services cannot initiate a session. Still consider all joined
+        // calls for conflict detection because Chrome audio is shared.
+        let allowed = meetLifecycle.activeCode.map(allowsWebCall) ?? anyWebAutomation
+        let eligible = captureSnapshots.filter { allowsWebCall($0.code) || $0.code == meetLifecycle.activeCode }
+        let action = meetLifecycle.update(snapshots: eligible, profile: selectedMeetProfile,
+                                         enabled: allowed, ready: ready && canConsume, at: Date())
+        if anyWebAutomation && !ready {
+            if conflictingProfiles { meetAutomationStatus = "More than one Chrome profile is in a call. Leave the other call to continue." }
             else if !connectionReady { meetAutomationStatus = "Waiting for the Chrome extension to connect." }
             else { meetAutomationStatus = "Waiting for audio permission setup and an awake, unlocked Mac." }
-        } else if meetAutomationEnabled {
+        } else if anyWebAutomation {
             let codes = Set(snapshots.filter { $0.profile == selectedMeetProfile && $0.state == "joined" && $0.isFresh(at: Date()) }.map(\.code))
-            if codes.count > 1 { meetAutomationStatus = "Multiple Meet calls detected. Leave the other call to continue." }
+            if codes.count > 1 { meetAutomationStatus = "Multiple browser calls detected. Leave the other call to continue." }
             else if allJoined.contains(where: { manuallyStoppedCalls["\($0.profile)/\($0.code)"] != nil }) {
                 meetAutomationStatus = "Stopped for this call. Use Start to record it again. New calls will record automatically."
             }
-            else { meetAutomationStatus = usesManagedMeetBridge ? "Ready. Recording starts when you join Google Meet." : "Watching selected Chrome profile. Loss of joined proof pauses audio." }
+            else { meetAutomationStatus = usesManagedMeetBridge ? "Ready. Transcription starts when you join an enabled web call." : "Watching selected Chrome profile. Loss of joined proof pauses audio." }
         } else { meetAutomationStatus = "Automatic Meet recording is off." }
         switch action {
         case let .start(snapshot):
@@ -1655,7 +1676,7 @@ extension MeetingWorkflowController {
             await start(title: title, meet: snapshot)
             if phase == .failed { meetLifecycle.suppress() }
         case .pause:
-            await pauseAutomaticCapture(reason: "Meet disconnected, refreshing, or joined proof unavailable")
+            await pauseAutomaticCapture(reason: "Browser call disconnected, refreshing, or joined proof unavailable")
         case let .resume(snapshot):
             await resumeAutomaticCapture(snapshot)
         case .finish:

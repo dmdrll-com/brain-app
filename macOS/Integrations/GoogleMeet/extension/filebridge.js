@@ -83,7 +83,7 @@
       const handle = await directory();
       if (!handle) return null;
       if (!uuid.test(profile) || !Number.isInteger(tab) || tab < 0 || tab >= 2147483648 ||
-          !/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(message.code) ||
+          !/^(?:[a-z]{3}-[a-z]{4}-[a-z]{3}|(?:zoom|teams|telegram):[a-f0-9]{32})$/.test(message.code) ||
           !["joined", "left", "unknown", "disconnected"].includes(message.state) ||
           typeof message.title !== "string" || !Array.isArray(message.participants) ||
           message.participants.some(p => typeof p !== "string")) throw Error("snapshot");

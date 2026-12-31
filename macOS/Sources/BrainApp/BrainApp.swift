@@ -740,7 +740,7 @@ private struct BrainSettingsView: View {
                 if let error = notesFolder.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
             }
             TranscriptionModelSection(busy: meeting.hasPendingWork)
-            Section("Google Meet") {
+            Section("Chrome extension") {
                 HStack {
                     Text("Chrome Extension")
                     Spacer()
@@ -770,6 +770,13 @@ private struct BrainSettingsView: View {
             Section("Automatic transcription") {
                 Toggle("Google Meet", isOn: Binding(
                     get: { meeting.meetAutomationEnabled }, set: { meeting.setAutomaticMeetRecording($0) }))
+                ForEach(WebCallService.allCases, id: \.self) { service in
+                    Toggle(service.name, isOn: Binding(
+                        get: { meeting.enabledWebServices.contains(service) },
+                        set: { meeting.setWebAutomation(service, enabled: $0) }))
+                }
+                Text("For Zoom Web, Telegram Web and Teams Web, also allow the site in the Brain extension and reload the tab. Chrome audio can include other tabs.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("FaceTime", isOn: Binding(get: { meeting.faceTimeAutomationEnabled },
                     set: { meeting.setAutomaticNativeCallRecording(.faceTime, enabled: $0) }))
                 Toggle("Zoom", isOn: Binding(get: { meeting.zoomAutomationEnabled },

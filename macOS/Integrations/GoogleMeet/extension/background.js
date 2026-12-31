@@ -1,4 +1,4 @@
-importScripts("route.js", "filebridge.js", "transport.js", "authentication.js", "local.js");
+importScripts("web-calls.js", "web-access.js", "route.js", "filebridge.js", "transport.js", "authentication.js", "local.js");
 let port;
 let profilePromise;
 const pending = new Map();
@@ -106,9 +106,18 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   const observedAt = Date.now() / 1000;
-  brainMeetRoute.verifiedSenderCode(sender, message, chrome.runtime.id,
+  const web = message?.type === "web-call";
+  if (web) {
+    message = brainWebCalls.verified(sender, message, chrome.runtime.id);
+    if (!message) return false;
+  }
+  const verification = web
+    ? chrome.permissions.contains({origins: brainWebCalls.sites[brainWebCalls.serviceFor(sender.url)].origins})
+        .then(allowed => allowed ? message.code : null)
+    : brainMeetRoute.verifiedSenderCode(sender, message, chrome.runtime.id,
     (tab, documentId) => chrome.tabs.sendMessage(tab, {type: "current-meet-code"}, {documentId})
-  ).then(async code => {
+  );
+  verification.then(async code => {
     if (!code) { reply({ok: false}); return; }
     const id = await profile();
     snapshots = snapshots.then(async () => {

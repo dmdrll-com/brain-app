@@ -1,5 +1,26 @@
 import Foundation
 
+/// Browser integrations use opaque per-call IDs. No room URL, chat ID or invite token.
+public enum WebCallService: String, CaseIterable, Sendable {
+    case zoom, telegram, teams
+
+    public var name: String {
+        switch self {
+        case .zoom: "Zoom Web"
+        case .telegram: "Telegram Web"
+        case .teams: "Teams Web"
+        }
+    }
+
+    public init?(code: String) {
+        let parts = code.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let service = Self(rawValue: String(parts[0])),
+              parts[1].utf8.count == 32,
+              parts[1].utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        self = service
+    }
+}
+
 /// Native-host-stamped snapshot, scoped to one Chrome profile and tab.
 public struct MeetBridgeSnapshot: Codable, Equatable, Sendable {
     public var version: Int
@@ -17,6 +38,13 @@ public struct MeetBridgeSnapshot: Codable, Equatable, Sendable {
         self.state = state; self.title = title; self.participants = participants; self.receivedAt = receivedAt
     }
 
+    public var webService: WebCallService? { WebCallService(code: code) }
+
+    public var validIdentity: Bool {
+        if let webService { return title == webService.name && participants.isEmpty }
+        return code.utf8.count == 12 && context != nil
+    }
+
     public var context: GoogleMeetContext? {
         guard code.range(of: "^[a-z]{3}-[a-z]{4}-[a-z]{3}$", options: .regularExpression) != nil,
               let url = URL(string: "https://meet.google.com/\(code)") else { return nil }
@@ -24,7 +52,7 @@ public struct MeetBridgeSnapshot: Codable, Equatable, Sendable {
     }
     public func isFresh(at now: Date) -> Bool {
         let age = now.timeIntervalSince1970 - receivedAt
-        return version == 1 && context != nil && age >= 0 && age <= 8
+        return version == 1 && validIdentity && age >= 0 && age <= 8
     }
 }
 
@@ -49,7 +77,7 @@ public struct MeetSessionLifecycle: Sendable {
 
     /// Restore an owner's Stop across application restarts.
     public init?(suppressing meetingCode: String) {
-        guard meetingCode.range(of: "^[a-z]{3}-[a-z]{4}-[a-z]{3}$", options: .regularExpression) != nil else { return nil }
+        guard WebCallService(code: meetingCode) != nil || meetingCode.utf8.count == 12 && meetingCode.range(of: "^[a-z]{3}-[a-z]{4}-[a-z]{3}$", options: .regularExpression) != nil else { return nil }
         activeCode = meetingCode
         suppressed = true
     }

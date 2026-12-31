@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "Brain \u2014 Google Meet context",
-  "version": "0.1.10",
-  "description": "Local joined-call context for Brain. Does not capture audio, video or transcripts.",
+  "name": "Brain \u2014 Call Transcription",
+  "version": "0.2.0",
+  "description": "Start local transcription in Brain on Mac for Google Meet, Zoom Web, Telegram Web and Teams. No browser audio capture.",
   "permissions": [
     "nativeMessaging",
-    "storage"
+    "storage",
+    "scripting"
   ],
   "background": {
     "service_worker": "background.js"
@@ -43,5 +44,13 @@
   },
   "host_permissions": [
     "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*.zoom.us/*",
+    "https://*.zoom.com/*",
+    "https://web.telegram.org/*",
+    "https://teams.microsoft.com/*",
+    "https://teams.live.com/*",
+    "https://teams.cloud.microsoft/*"
   ]
 }

@@ -9,10 +9,10 @@ const states = {
   recording: ["Recording", "Audio stays on this Mac. Press the dot to stop."],
   paused: ["Paused", "Waiting for the meeting to reconnect. Press the dot to stop."],
   processing: ["Processing", "Brain is preparing your previous recording."],
-  ready: ["Connected", "Google Meet recording starts automatically when you join a call."],
-  "automation-off": ["Connected", "To record Meet automatically, enable it in Brain Settings."],
+  ready: ["Connected", "Automatic transcription follows your settings in Brain."],
+  "automation-off": ["Connected", "To transcribe calls automatically, enable it in Brain Settings."],
   "permissions-needed": ["Audio access needed", "Allow recording access in Brain Settings."],
-  conflict: ["Multiple calls", "Leave the other Meet call to continue."],
+  conflict: ["Multiple calls", "Leave the other call to continue."],
   offline: ["Open Brain", "Open Brain on this Mac to record."],
   disconnected: ["Not connected", "Open Brain, then connect and confirm on this Mac."]
 };
@@ -63,3 +63,24 @@ record.addEventListener("click", async () => {
 document.getElementById("connect").addEventListener("click", openConnection);
 void check();
 setInterval(() => { void check(); }, 2000);
+
+for (const {name, origins} of Object.values(brainWebCalls.sites)) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.disabled = true;
+  const label = document.createElement("label");
+  label.append(name, box);
+  document.getElementById("access").insertBefore(label, document.getElementById("hint"));
+  const refresh = async () => {
+    box.checked = await chrome.permissions.contains({origins});
+    box.disabled = false;
+  };
+  box.addEventListener("change", async () => {
+    box.disabled = true;
+    try {
+      if (box.checked) await chrome.permissions.request({origins});
+      else await chrome.permissions.remove({origins});
+    } finally { await refresh(); }
+  });
+  void refresh();
+}
