@@ -272,6 +272,47 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
 
 }
 
+// SwiftUI's borderless Menu still draws the AppKit focus ring in a popover.
+// Keep native keyboard navigation and VoiceOver without changing other controls.
+private struct BrainActionsMenu: NSViewRepresentable {
+    let settings: () -> Void
+    let inbox: () -> Void
+
+    final class Button: NSPopUpButton {
+        var actions: BrainActionsMenu?
+
+        init() {
+            super.init(frame: .zero, pullsDown: true)
+            isBordered = false
+            focusRingType = .none
+            (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+            imagePosition = .imageOnly
+            addItem(withTitle: "")
+            item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
+            setAccessibilityLabel("Brain menu")
+            setAccessibilityIdentifier("brain.menu")
+            addAction("Settings…", #selector(openSettings))
+            addAction("Open Inbox in Finder", #selector(openInbox))
+            menu?.addItem(.separator())
+            addAction("Quit Brain", #selector(quitBrain))
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        private func addAction(_ title: String, _ action: Selector) {
+            menu?.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+
+        @objc private func openSettings() { actions?.settings() }
+        @objc private func openInbox() { actions?.inbox() }
+        @objc private func quitBrain() { NSApp.terminate(nil) }
+    }
+
+    func makeNSView(context: Context) -> Button { Button() }
+    func updateNSView(_ button: Button, context: Context) { button.actions = self }
+}
+
 struct BrainMenuView: View {
     @StateObject private var display = RecordingDisplaySize()
     @ObservedObject private var preview = LivePreview.shared
@@ -318,26 +359,11 @@ struct BrainMenuView: View {
         HStack {
             Text("Brain").font(.system(size: 28, weight: .semibold))
             Spacer()
-            Menu {
-                Button("Settings…", action: showSettings)
-                Button("Open Inbox in Finder") {
-                    if notesFolder.revealInbox() { closePanel() }
-                    else { showSettings() }
-                }
-                Divider()
-                Button("Quit Brain") { NSApp.terminate(nil) }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.title2)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+            BrainActionsMenu(settings: showSettings) {
+                if notesFolder.revealInbox() { closePanel() }
+                else { showSettings() }
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .focusEffectDisabled()
-            .accessibilityLabel("Brain menu")
-            .accessibilityIdentifier("brain.menu")
+            .frame(width: 32, height: 32)
         }
         .padding(.horizontal, 24)
         .padding(.top, 36)
