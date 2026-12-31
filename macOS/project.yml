@@ -50,7 +50,7 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSUIElement: true
-        NSMicrophoneUsageDescription: Brain records meeting microphone audio locally when you press Start or enable automatic recording for Google Meet, FaceTime or Zoom.
+        NSMicrophoneUsageDescription: Brain uses the microphone to transcribe speech on this Mac when you press Start or enable automatic transcription for Google Meet, FaceTime, Zoom or Telegram.
         NSScreenCaptureUsageDescription: Brain captures system audio for recordings and reads FaceTime call controls locally to detect joined calls when you enable FaceTime. Detection frames and text stay in memory. System audio may include other apps.
         NSHumanReadableCopyright: Copyright © 2026 Dmitry Akimov
         NSPrincipalClass: NSApplication

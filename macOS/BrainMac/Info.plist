@@ -35,7 +35,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Dmitry Akimov</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Brain records meeting microphone audio locally when you press Start or enable automatic recording for Google Meet, FaceTime or Zoom.</string>
+	<string>Brain uses the microphone to transcribe speech on this Mac when you press Start or enable automatic transcription for Google Meet, FaceTime, Zoom or Telegram.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>

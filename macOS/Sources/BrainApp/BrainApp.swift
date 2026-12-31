@@ -787,7 +787,7 @@ private struct BrainSettingsView: View {
                 }
                 if let error = localConnection.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
             }
-            Section("Automatic recording") {
+            Section("Automatic transcription") {
                 Toggle("Google Meet", isOn: Binding(
                     get: { meeting.meetAutomationEnabled }, set: { meeting.setAutomaticMeetRecording($0) }))
                 Toggle("FaceTime", isOn: Binding(get: { meeting.faceTimeAutomationEnabled },
@@ -796,7 +796,7 @@ private struct BrainSettingsView: View {
                     set: { meeting.setAutomaticNativeCallRecording(.zoom, enabled: $0) }))
                 Toggle("Telegram", isOn: Binding(get: { meeting.telegramAutomationEnabled },
                     set: { meeting.setAutomaticNativeCallRecording(.telegram, enabled: $0) }))
-                Text("FaceTime uses local recognition of Join and Waiting for Others in its window, with existing Screen Recording access. Window images and recognized text stay in memory. Keep the call window visible until recording starts. Zoom and Telegram start after three seconds of simultaneous microphone and output activity. Audio device tests can also trigger transcription. New sessions save text and metadata only.")
+                Text("FaceTime uses local recognition of Join and Waiting for Others in its window, with existing Screen Recording access. Window images and recognized text stay in memory. Keep the call window visible until transcription starts. Zoom and Telegram start after three seconds of simultaneous microphone and output activity. Audio device tests can also trigger transcription. New sessions save text and metadata only.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !meeting.nativeCallAutomationStatus.isEmpty {
                     Text(meeting.nativeCallAutomationStatus).font(.caption).foregroundStyle(.secondary)

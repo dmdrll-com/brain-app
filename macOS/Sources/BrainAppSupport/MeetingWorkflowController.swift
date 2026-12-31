@@ -378,7 +378,7 @@ public final class MeetingWorkflowController: ObservableObject {
             activeChannels = started.channels
             checkpoint(newRecord, package: packageURL, offset: 0)
             warnings = started.warnings
-            if nativeApplication != nil { warnings.append("System audio can include other Mac applications. Automatic recording follows local call detection.") }
+            if nativeApplication != nil { warnings.append("System audio can include other Mac applications. Automatic transcription follows local call detection.") }
             if automaticMeeting { warnings.append("System audio can include other Mac applications. Only joined Meet proof controls when capture runs.") }
             phase = .recording
             productMetrics.record(.stepCompleted, step: "capture_started", outcome: "success")
@@ -1551,11 +1551,11 @@ extension MeetingWorkflowController {
                     case .preview:
                         explanation = "FaceTime preview. Recording starts after Join."
                     case .joined:
-                        explanation = faceTime.allowsStart ? "FaceTime joined. Preparing recording…" : "FaceTime call confirmed. Keep the call window visible until recording starts."
+                        explanation = faceTime.allowsStart ? "FaceTime joined. Preparing recording…" : "FaceTime call confirmed. Keep the call window visible until transcription starts."
                     case .notRunning, .inactive:
                         explanation = "Waiting for a FaceTime call."
                     case .unavailable, .disabled:
-                        explanation = "Waiting for FaceTime Join. Keep the call window visible until recording starts."
+                        explanation = "Waiting for FaceTime Join. Keep the call window visible until transcription starts."
                     }
                 } else {
                     explanation = audio.faceTimeDetectionDescription

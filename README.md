@@ -40,7 +40,7 @@ To change project settings, edit the relevant project.yml and run `xcodegen gene
 
 Telegram TinyASR recognizes Russian, English and Ukrainian offline. New dictations on Apple Watch, iPhone, iPad and Mac use in-memory audio buffers. Brain saves text only. Existing audio files are left in place for retries.
 
-On Mac, turn on **Settings → Automatic recording → Telegram** to transcribe calls in Telegram for macOS or Telegram Desktop. Brain looks for three seconds of microphone and output activity in the same Telegram process. Playback alone does not start transcription. A device test may trigger it. After both streams stop, Brain waits eight seconds before ending the session. With no microphone input, use Start and Stop manually to transcribe system sound. Get consent before transcribing a call.
+On Mac, turn on **Settings → Automatic transcription → Telegram** to transcribe calls in Telegram for macOS or Telegram Desktop. Brain looks for three seconds of microphone and output activity in the same Telegram process. Playback alone does not start transcription. A device test may trigger it. After both streams stop, Brain waits eight seconds before ending the session. With no microphone input, use Start and Stop manually to transcribe system sound. Get consent before transcribing a call.
 
 On iPhone use **Choose Shared Settings Folder** to select the Brain folder in iCloud Drive. On the paired Watch, choose a language using the gear. Tap **B** to start or stop. A dot on the complication indicates dictation. WidgetKit may delay updates. The Watch processes audio in memory and stores only text. Recording can be interrupted by watchOS, low power or hardware limitations.
 
