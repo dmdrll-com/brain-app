@@ -1,0 +1,49 @@
+name: Project task
+description: Track one change from triage through release.
+body:
+  - type: markdown
+    attributes:
+      value: Keep credentials, private data and vulnerability details out of issues. Report sensitive findings privately.
+  - type: dropdown
+    id: focus
+    attributes:
+      label: Focus
+      options: [Security, Performance, Stability, Features]
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options: [P0, P1, P2, P3]
+    validations:
+      required: true
+  - type: dropdown
+    id: state
+    attributes:
+      label: Workflow
+      options: [Backlog, Planned, In progress, Blocked, Review]
+      default: 0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform and build
+      description: List affected clients or services, channel and version if known.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Problem and expected outcome
+      description: Explain who is affected, the impact, and steps to reproduce where relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance checks
+      description: Specify how to verify the change and identify regressions.
+    validations:
+      required: true
