@@ -946,7 +946,7 @@ private struct TranscriptionModelSection: View {
         Section("Transcription") {
             Text("Telegram TinyASR")
             Text("Russian, English and Ukrainian. Recognition runs on this device.").font(.caption)
-            Link("GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain")!)
+            Link("GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain-app")!)
             Link("Privacy and support", destination: URL(string: "https://brain.dmdrll.com/privacy")!)
         }
     }
