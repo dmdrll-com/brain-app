@@ -94,6 +94,26 @@ import Testing
     #expect(!padded.isEmpty && padded.allSatisfy { $0.start < $0.end && $0.end <= 2.1 })
 }
 
+@Test("A loopback split at punctuation matches the complete simultaneous phrase")
+func splitCallEcho() {
+    for system in [false, true] {
+        let first = LiveSegment(system: system, start: 22.16, end: 24.40,
+                                text: "The orange umbrella is on the kitchen table.")
+        let last = LiveSegment(system: system, start: 24.84, end: 27.32,
+                               text: "Our next meeting starts on Tuesday at 10.")
+        let whole = LiveSegment(system: !system, start: 22.09, end: 27.25,
+                                text: "The orange umbrella is on the kitchen table, our next meeting starts on Tuesday at 10.")
+        let result = LiveSegment.merged([last, whole, first])
+        #expect(result.map(\.text) == (system ? [whole.text] : [first.text, last.text]))
+        #expect(result.allSatisfy { !$0.system })
+        #expect(LiveSegment.merged([first, whole]).count == 2)
+        let different = LiveSegment(system: system, start: last.start, end: last.end, text: "This is a different message.")
+        #expect(LiveSegment.merged([first, whole, different]).count == 3)
+        #expect(LivePreview.sameCaption(last.text, whole.text))
+        #expect(!LivePreview.sameCaption(whole.text, last.text))
+    }
+}
+
 @Test("A late phrase on both inputs has a single, speech-relative timestamp",
       .enabled(if: ProcessInfo.processInfo.environment["BRAIN_CALL_FIXTURES"] != nil))
 @MainActor func lateLoopback() async throws {

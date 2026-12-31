@@ -41,22 +41,46 @@ extension LiveSegment {
     // Match only simultaneous copies across inputs. A later repetition or short
     // acknowledgement may be a real reply. Prefer the direct microphone copy.
     static func merged(_ segments: [Self]) -> [Self] {
-        var output = [Self]()
-        for segment in segments.sorted(by: { $0.start < $1.start }) {
-            let key = normalized(segment.text)
-            if key.count >= 3, let index = output.indices.reversed()
-                .prefix(while: { segment.start - output[$0].start <= 0.45 })
-                .first(where: {
-                    let other = output[$0]
-                    return other.system != segment.system && other.end > segment.start
-                        && abs(other.end - segment.end) <= 0.55 && normalized(other.text) == key
-                }) {
-                if segment.system { continue }
-                output.remove(at: index)
+        let ordered = segments.sorted { $0.start < $1.start }
+        let keys = ordered.map { normalized($0.text) }
+        let mic = ordered.indices.filter { !ordered[$0].system }
+        let mac = ordered.indices.filter { ordered[$0].system }
+        var echoes = Set<Int>()
+
+        // Either decoder may split a sentence at punctuation. Require a complete
+        // word-for-word match across adjacent segments with matching time bounds.
+        func match(_ whole: [Int], against parts: [Int]) {
+            var first = 0
+            for i in whole where keys[i].count >= 3 {
+                let phrase = ordered[i]
+                while first < parts.count && ordered[parts[first]].start < phrase.start - 0.45 {
+                    first += 1
+                }
+                for start in first..<parts.count {
+                    guard ordered[parts[start]].start <= phrase.start + 0.45 else { break }
+                    var remaining = keys[i][...]
+                    for end in start..<parts.count {
+                        let part = parts[end]
+                        let piece = ordered[part]
+                        guard piece.end <= phrase.end + 0.55, piece.end > phrase.start,
+                              piece.start < phrase.end, !keys[part].isEmpty,
+                              end == start || piece.start - ordered[parts[end - 1]].end <= 0.8,
+                              remaining.starts(with: keys[part]) else { break }
+                        remaining = remaining.dropFirst(keys[part].count)
+                        if remaining.isEmpty {
+                            if abs(piece.end - phrase.end) <= 0.55 {
+                                if phrase.system { echoes.insert(i) }
+                                else { echoes.formUnion(parts[start...end]) }
+                            }
+                            break
+                        }
+                    }
+                }
             }
-            output.append(segment)
         }
-        return output
+        match(mic, against: mac)
+        match(mac, against: mic)
+        return ordered.indices.compactMap { echoes.contains($0) ? nil : ordered[$0] }
     }
 
     static func normalized(_ text: String) -> [Substring] {
@@ -288,7 +312,8 @@ public enum LiveCaption: Sendable, Equatable {
     }
     nonisolated static func sameCaption(_ lhs: String, _ rhs: String) -> Bool {
         let key = LiveSegment.normalized(lhs)
-        return key.count >= 3 && key == LiveSegment.normalized(rhs)
+        let mic = LiveSegment.normalized(rhs)
+        return key.count >= 3 && (key == mic || (key.count >= 5 && mic.suffix(key.count).elementsEqual(key)))
     }
 
     private var engine: AVAudioEngine?
