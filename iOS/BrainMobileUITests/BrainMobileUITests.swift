@@ -51,8 +51,17 @@ final class BrainMobileUITests: XCTestCase {
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraExtraLarge"]
         app.launch()
         XCTAssertTrue(app.buttons["brain.recording.toggle"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.buttons["brain.recording.toggle"].label, "Start")
-        app.buttons["brain.settings"].tap()
+        let record = app.buttons["brain.recording.toggle"]
+        let settings = app.buttons["brain.settings"]
+        let inbox = app.buttons["Inbox"]
+        XCTAssertEqual(record.label, "Start")
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertTrue(inbox.isHittable)
+        XCTAssertLessThan(settings.frame.midX, record.frame.midX)
+        XCTAssertGreaterThan(settings.frame.midY, record.frame.midY)
+        XCTAssertGreaterThan(inbox.frame.midX, record.frame.midX)
+        XCTAssertLessThan(inbox.frame.midY, record.frame.midY)
+        settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["brain.obsidian.vault"].exists)
         XCTAssertTrue(app.buttons["Done"].exists)

@@ -522,6 +522,7 @@ struct LiveNoteView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
+            .accessibilityIdentifier("brain.settings")
             .disabled(note.active || note.finishing)
         }
         .sheet(isPresented: $languages) {

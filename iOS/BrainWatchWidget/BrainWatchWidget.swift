@@ -44,7 +44,7 @@ struct BrainWidgetView: View {
                     .font(.headline)
             }
         }
-        .widgetURL(URL(string: "brain://open"))
+        // Let WidgetKit open the app normally. Only the explicit recording intent starts dictation.
         .containerBackground(.fill.tertiary, for: .widget)
         .accessibilityLabel(listening ? "View dictation" : "Open Brain")
     }
