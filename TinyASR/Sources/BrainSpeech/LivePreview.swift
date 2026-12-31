@@ -100,6 +100,31 @@ extension LiveSegment {
         }
         match(mic, against: mac)
         match(mac, against: mic)
+        // Match a loopback even if the system decoder misses the beginning
+        // during overlapping speech. Never remove a reply after the mic stops.
+        var micIndex = 0
+        for (index, j) in mac.enumerated() where !echoes.contains(j) {
+            let sound = ordered[j]
+            while micIndex < mic.count && ordered[mic[micIndex]].end <= sound.start { micIndex += 1 }
+            for i in mic[micIndex...] {
+                let voice = ordered[i]
+                if voice.start >= sound.end { break }
+                guard abs(voice.end - sound.end) <= 0.35, sound.start >= voice.start - 0.35 else { continue }
+                if index > 0 {
+                    let previous = ordered[mac[index - 1]]
+                    if previous.start < voice.start && previous.end > voice.start &&
+                        sound.start - previous.end <= 0.8 { continue }
+                }
+                let direct = keys[i], copy = keys[j]
+                if copy.count >= 7, direct.count > copy.count,
+                   direct.suffix(copy.count).elementsEqual(copy) {
+                    echoes.insert(j)
+                } else if abs(voice.start - sound.start) <= 0.35,
+                          Self.shortenedCopy(copy, of: direct) {
+                    echoes.insert(j)
+                }
+            }
+        }
         // System audio can carry earlier speech into the first half of a
         // loopback. Keep both system fragments intact to preserve that prefix.
         var cursor = 0
@@ -120,6 +145,28 @@ extension LiveSegment {
             echoes.insert(i)
         }
         return ordered.indices.compactMap { echoes.contains($0) ? nil : ordered[$0] }
+    }
+
+    // Require a long, aligned phrase. One decoder can fuse adjacent
+    // words or truncate the last word. Preserve divergent dates and replies.
+    static func shortenedCopy(_ copy: [Substring], of direct: [Substring]) -> Bool {
+        guard copy.count >= 14, direct.count == copy.count + 1 else { return false }
+        let prefix = zip(copy, direct).prefix { $0 == $1 }.count
+        guard prefix >= 2, prefix < copy.count - 3 else { return false }
+        let word = copy[prefix]
+        guard word.allSatisfy(\.isLetter), direct[prefix].allSatisfy(\.isLetter) else { return false }
+        if copy.dropFirst(prefix + 1).elementsEqual(direct.dropFirst(prefix + 2)) {
+            guard direct[prefix + 1].allSatisfy(\.isLetter), word.count <= 48 else { return false }
+            let pair = direct[prefix] + direct[prefix + 1]
+            return pair.count == word.count + 1 && word.indices.contains { index in
+                let offset = word.distance(from: word.startIndex, to: index)
+                return pair.prefix(offset).elementsEqual(word.prefix(offset))
+                    && pair.dropFirst(offset + 1).elementsEqual(word.dropFirst(offset))
+            }
+        }
+        return prefix >= 6 && copy.count - prefix >= 5 && word.count >= 6 &&
+            direct[prefix].suffix(4).elementsEqual(word.suffix(4)) &&
+            copy.dropFirst(prefix + 1).elementsEqual(direct.dropFirst(prefix + 1).dropLast())
     }
 
     static func normalized(_ text: String) -> [Substring] {
@@ -157,14 +204,42 @@ public final class PreviewFeed: Sendable {
 
     public func accept(_ buffer: AVAudioPCMBuffer, _: AVAudioTime? = nil) {
         guard buffer.frameLength > 0 else { return }
-        guard let channels = buffer.floatChannelData, buffer.format.channelCount > 0 else { markLost(); return }
+        guard buffer.format.channelCount > 0 else { markLost(); return }
         let count = Int(buffer.frameLength)
         let stride = buffer.stride
-        var samples = (0..<count).map { channels[0][$0 * stride] }
-        if buffer.format.channelCount == 2 {
-            // Interleaved stereo has a single buffer. The right channel is at offset one.
-            let right = buffer.format.isInterleaved ? channels[0].advanced(by: 1) : channels[1]
-            for i in samples.indices { samples[i] = (samples[i] + right[i * stride]) * 0.5 }
+        let stereo = buffer.format.channelCount == 2
+        func mono<T>(_ channels: UnsafePointer<UnsafeMutablePointer<T>>, scale: Float,
+                     convert: (T) -> Float) -> [Float] {
+            let left = channels[0]
+            var samples = (0..<count).map { convert(left[$0 * stride]) * scale }
+            guard stereo else { return samples }
+            let right = buffer.format.isInterleaved ? left.advanced(by: 1) : channels[1]
+            var sumPower: Float = 0, leftPower: Float = 0, rightPower: Float = 0
+            for i in samples.indices {
+                let l = samples[i], r = convert(right[i * stride]) * scale
+                samples[i] = (l + r) * 0.5
+                sumPower += samples[i] * samples[i]
+                leftPower += l * l
+                rightPower += r * r
+            }
+            // Out-of-phase stereo can erase speech in the mono decoder.
+            // Only fall back when the downmix loses more than 12 dB.
+            if sumPower * 16 < max(leftPower, rightPower) {
+                let source = leftPower >= rightPower ? left : right
+                for i in samples.indices { samples[i] = convert(source[i * stride]) * scale }
+            }
+            return samples
+        }
+        let samples: [Float]
+        if let channels = buffer.floatChannelData {
+            samples = mono(channels, scale: 1) { $0 }
+        } else if let channels = buffer.int16ChannelData {
+            samples = mono(channels, scale: 1 / 32768, convert: Float.init)
+        } else if let channels = buffer.int32ChannelData {
+            samples = mono(channels, scale: 1 / 2147483648, convert: Float.init)
+        } else {
+            markLost()
+            return
         }
         #if os(macOS)
         let audible = samples.contains { abs($0) >= 0.001 }
@@ -375,7 +450,8 @@ public enum LiveCaption: Sendable, Equatable {
     nonisolated static func sameCaption(_ lhs: String, _ rhs: String) -> Bool {
         let key = LiveSegment.normalized(lhs)
         let mic = LiveSegment.normalized(rhs)
-        return key.count >= 3 && (key == mic || (key.count >= 5 && mic.suffix(key.count).elementsEqual(key)))
+        return key.count >= 3 && (key == mic || LiveSegment.shortenedCopy(key, of: mic)
+            || (key.count >= 5 && mic.suffix(key.count).elementsEqual(key)))
     }
 
     private var engine: AVAudioEngine?

@@ -24,6 +24,27 @@ import Testing
     #expect(feed.signal(at:.now + .seconds(5)) == .noInput)
 }
 
+@Test func integerAndOppositePhaseCallAudio() async throws {
+    let feed = PreviewFeed()
+    for interleaved in [false, true] {
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48000,
+                                               channels: 2, interleaved: interleaved))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2))
+        buffer.frameLength = 2
+        let left = try #require(buffer.int16ChannelData)
+        let right = interleaved ? left[0].advanced(by: 1) : left[1]
+        left[0][0] = 16384
+        right[0] = -16384
+        left[0][buffer.stride] = -8192
+        right[buffer.stride] = 8192
+        feed.accept(buffer)
+    }
+    feed.finish()
+    var blocks = [[Float]]()
+    for await block in feed.pipe.stream { blocks.append(block.samples) }
+    #expect(blocks == [[0.5, -0.25], [0.5, -0.25]])
+}
+
 private actor DraftProbe {
     var latest = [LiveSegment]()
     func receive(_ segments: [LiveSegment]) { latest = segments }
@@ -136,6 +157,25 @@ func splitCallEcho() {
         #expect(LivePreview.sameCaption(last.text, whole.text))
         #expect(!LivePreview.sameCaption(whole.text, last.text))
     }
+}
+
+@Test func overlappingCallChannelsKeepCorrections() {
+    let line = "The purple suitcase is at the train station. Our next meeting starts on Monday at 9."
+    let voice = LiveSegment(system: false, start: 6.6, end: 11.6, text: line)
+    func count(_ text: String, start: Double = 6.7, end: Double = 11.5) -> Int {
+        let copy = LiveSegment(system: true, start: start, end: end, text: text)
+        return LiveSegment.merged([voice, copy]).count
+    }
+    #expect(count(line.replacingOccurrences(of: "suitcase is", with: "suitcases")) == 1)
+    #expect(count("The purple suitcase is at the train station. Our next dating starts on Monday at") == 1)
+    #expect(count("The purple suitcase is at the train station. Our next meeting starts on Tuesday at") == 2)
+    #expect(LivePreview.sameCaption(line.replacingOccurrences(of: "suitcase is", with: "suitcases"), line))
+    let tail = "Our next meeting starts on Monday at 9."
+    #expect(count(tail, start: 9) == 1)
+    #expect(count(tail, start: 11.7, end: 14) == 2)
+    #expect(count(tail.replacingOccurrences(of: "9", with: "10"), start: 9) == 2)
+    #expect(count(line.replacingOccurrences(of: "Monday", with: "Tuesday")) == 2)
+    #expect(count("at 9", start: 11) == 2)
 }
 
 @Test func loopbackWithEarlierSystemSpeech() {

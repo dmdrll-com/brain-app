@@ -99,3 +99,27 @@ func pcmActivityDetection() {
     }
     #expect(!SystemStreamHealth.transient(NSError(domain: "other", code: SCStreamError.Code.internalError.rawValue)))
 }
+
+@Test func stableOutputChangeRebindsOnceEvenWithSilentFrames() {
+    let now = ContinuousClock.now
+    var health = SystemStreamHealth(now: now)
+    health.observeOutput(1)
+    for value: UInt32? in [2, nil, 2, 0, 1, 2] {
+        health.observeOutput(value)
+        health.received(at: now)
+        let retry = health.needsReconnect(at: now)
+        #expect(!retry)
+    }
+    health.observeOutput(2)
+    let changed = health.needsReconnect(at: now)
+    #expect(changed)
+    health.received(at: now)
+    health.observeOutput(2)
+    let repeated = health.needsReconnect(at: now)
+    #expect(!repeated)
+    health.stopped(NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userStopped.rawValue))
+    health.observeOutput(3)
+    health.observeOutput(3)
+    let afterStop = health.needsReconnect(at: now)
+    #expect(!afterStop)
+}

@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import BrainCore
+import CoreAudio
 import CoreGraphics
 import CoreMedia
 import Foundation
@@ -168,6 +169,29 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
 struct SystemStreamHealth {
     private var lastFrame: ContinuousClock.Instant
     private var attempted = false
+    private var outputDevice: AudioDeviceID?
+    private var pendingDevice: AudioDeviceID?
+    // Call apps can switch output after the initial stream starts. Ignore
+    // incomplete routes and require two matching observations before rebinding.
+    mutating func observeOutput(_ id: AudioDeviceID?) {
+        guard !terminal, let id, id != kAudioObjectUnknown else { pendingDevice = nil; return }
+        guard let previous = outputDevice else { outputDevice = id; return }
+        guard previous != id else { pendingDevice = nil; return }
+        guard pendingDevice == id else { pendingDevice = id; return }
+        pendingDevice = nil
+        outputDevice = id
+        retryPending = true
+    }
+
+    static func defaultOutput() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var id = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                        &size, &id) == noErr else { return nil }
+        return id
+    }
     private var retryPending = false
     private(set) var terminal = false
 
@@ -218,6 +242,7 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
 
     static func start() async throws -> SystemAudioCapture {
         let capture = SystemAudioCapture()
+        capture.health.observeOutput(SystemStreamHealth.defaultOutput())
         do { try await capture.start() }
         catch {
             guard SystemStreamHealth.transient(error), CGPreflightScreenCaptureAccess() else { throw error }
@@ -269,7 +294,9 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
     // Only the monitor replaces the stream. Stop joins it before draining
     // the decoder so an old callback cannot enter the next session.
     private func recoverIfStalled() async {
+        let device = SystemStreamHealth.defaultOutput()
         guard !Task.isCancelled, errorLock.withLock({
+            health.observeOutput(device)
             guard health.needsReconnect(at: .now) else { return false }
             current = nil
             interrupted = true
