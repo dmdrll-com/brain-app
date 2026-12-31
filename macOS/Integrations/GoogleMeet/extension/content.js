@@ -1,4 +1,9 @@
 (() => {
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (sender.id === chrome.runtime.id && !sender.tab && message?.type === "current-meet-code") {
+      reply(brainMeetRoute.parseMeetURL(location.href));
+    }
+  });
   let left = false;
   let sawNotJoinedAfterLeave = false;
   function send(state) {

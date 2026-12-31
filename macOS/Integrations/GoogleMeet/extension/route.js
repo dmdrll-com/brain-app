@@ -15,7 +15,22 @@
     const code = parseMeetURL(sender.url);
     return code && message && message.code === code ? code : null;
   }
-  const api = { parseMeetURL, validSenderCode };
+  // Chrome may retain the initial /new URL after Meet changes location
+  // in place. Verify the live route in that same top-level document.
+  async function verifiedSenderCode(sender, message, extensionID, queryDocument) {
+    const direct = validSenderCode(sender, message, extensionID);
+    if (direct) return direct;
+    if (!sender || sender.id !== extensionID || sender.frameId !== 0 ||
+        sender.origin !== "https://meet.google.com" || !sender.documentId ||
+        !Number.isInteger(sender.tab?.id) || sender.tab.id < 0 ||
+        !/^https:\/\/meet\.google\.com\/new\/?(?:[?#].*)?$/.test(sender.url) ||
+        !/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(message?.code)) return null;
+    try {
+      const code = await queryDocument(sender.tab.id, sender.documentId);
+      return code === message.code ? code : null;
+    } catch { return null; }
+  }
+  const api = { parseMeetURL, validSenderCode, verifiedSenderCode };
   if (typeof module !== "undefined") module.exports = api;
   else root.brainMeetRoute = api;
 })(globalThis);

@@ -105,9 +105,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     profile().then(id => reply({ profile: id }));
     return true;
   }
-  if (!brainMeetRoute.validSenderCode(sender, message, chrome.runtime.id)) return false;
   const observedAt = Date.now() / 1000;
-  profile().then(id => {
+  brainMeetRoute.verifiedSenderCode(sender, message, chrome.runtime.id,
+    (tab, documentId) => chrome.tabs.sendMessage(tab, {type: "current-meet-code"}, {documentId})
+  ).then(async code => {
+    if (!code) { reply({ok: false}); return; }
+    const id = await profile();
     snapshots = snapshots.then(async () => {
     if (await brainMeetLocal.active()) {
       const value = await brainMeetLocal.send({version: 1, type: "snapshot", profile: id,

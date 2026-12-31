@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Brain \u2014 Google Meet context",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Local joined-call context for Brain. Does not capture audio, video or transcripts.",
   "permissions": [
     "nativeMessaging",
