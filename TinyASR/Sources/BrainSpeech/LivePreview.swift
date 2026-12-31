@@ -9,6 +9,61 @@ public struct LiveSegment: Sendable {
     public let text: String
 }
 
+extension LiveSegment {
+    static func phrases(_ words: [TinyRecognizer.Word], system: Bool,
+                        offset: Double, limit: Double) -> [Self] {
+        guard limit > offset else { return [] }
+        var output = [Self]()
+        var tokens = [String]()
+        var begin = 0.0, end = 0.0
+        func flush() {
+            guard !tokens.isEmpty else { return }
+            // A padded final buffer can place the last token past the actual input.
+            let start = min(begin, max(offset, limit - 0.01))
+            output.append(Self(system: system, start: start, end: min(limit, max(start + 0.01, end)),
+                               text: tokens.joined(separator: " ")))
+            tokens.removeAll(keepingCapacity: true)
+        }
+        for word in words {
+            let token = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !token.isEmpty else { continue }
+            let t = min(limit, offset + max(0, word.start))
+            if t - end >= 0.8 { flush() }
+            if tokens.isEmpty { begin = t }
+            end = min(limit, max(t, offset + word.end))
+            tokens.append(token)
+            if let last = token.last, ".!?…".contains(last) { flush() }
+        }
+        flush()
+        return output
+    }
+
+    // Match only simultaneous copies across inputs. A later repetition or short
+    // acknowledgement may be a real reply. Prefer the direct microphone copy.
+    static func merged(_ segments: [Self]) -> [Self] {
+        var output = [Self]()
+        for segment in segments.sorted(by: { $0.start < $1.start }) {
+            let key = normalized(segment.text)
+            if key.count >= 3, let index = output.indices.reversed()
+                .prefix(while: { segment.start - output[$0].start <= 0.45 })
+                .first(where: {
+                    let other = output[$0]
+                    return other.system != segment.system && other.end > segment.start
+                        && abs(other.end - segment.end) <= 0.55 && normalized(other.text) == key
+                }) {
+                if segment.system { continue }
+                output.remove(at: index)
+            }
+            output.append(segment)
+        }
+        return output
+    }
+
+    static func normalized(_ text: String) -> [Substring] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }
+    }
+}
+
 public struct LiveResult: Sendable {
     public var segments: [LiveSegment] = []
     public var incomplete = false
@@ -62,29 +117,38 @@ public final class PreviewFeed: Sendable {
     func run(url: URL, system: Bool = false, update: @Sendable (String) async -> Void) async -> LiveResult {
         var result = LiveResult()
         var decoder: PreviewDecoder?
-        var time = 0.0, start = 0.0
-        func commit(_ text: String) {
-            if !text.isEmpty {
-                result.segments.append(LiveSegment(system: system, start: start, end: time, text: text))
+        var time = 0.0
+        var origin = 0.0
+        func commit(_ decoder: PreviewDecoder, _ text: String) {
+            let phrases = LiveSegment.phrases(decoder.words, system: system,
+                                              offset: origin + decoder.skipped, limit: time)
+            if phrases.isEmpty && !text.isEmpty {
+                result.segments.append(LiveSegment(system: system, start: min(time, origin + decoder.skipped),
+                                                   end: time, text: text))
+            } else {
+                result.segments += phrases
             }
-            start = time
+            origin = time
         }
         do {
             for await block in pipe.stream {
                 if decoder?.rate != block.rate {
-                    if let decoder { commit(try decoder.finish()) }
+                    if let previous = decoder {
+                        commit(previous, try previous.finish())
+                        decoder = nil
+                    }
                     decoder = try PreviewDecoder(url: url, rate: block.rate)
                 }
                 time += Double(block.samples.count) / block.rate
                 if let line = try decoder?.consume(block.samples) { await update(line) }
-                if let final = decoder?.completed {
-                    commit(final)
-                    decoder?.completed = nil
+                if let decoder, let final = decoder.completed {
+                    commit(decoder, final)
+                    decoder.resetSegment()
                 }
             }
-            if let decoder { commit(try decoder.finish()) }
+            if let decoder { commit(decoder, try decoder.finish()) }
         } catch {
-            if let partial = decoder?.previous { commit(partial) }
+            if let decoder { commit(decoder, decoder.previous) }
             result.incomplete = true
             finish()
         }
@@ -102,6 +166,16 @@ private final class PreviewDecoder {
     private var frames = 0
     var previous = ""
     var completed: String?
+    var words: [TinyRecognizer.Word] { stream?.words ?? [] }
+    private(set) var skipped = 0.0
+
+    func resetSegment() {
+        stream = nil
+        frames = 0
+        skipped = 0
+        previous = ""
+        completed = nil
+    }
 
     func finish() throws -> String {
         if stream == nil && !pending.isEmpty {
@@ -155,6 +229,7 @@ private final class PreviewDecoder {
         if stream == nil {
             guard pending.count >= 32000 else { return nil }
             guard let language = try pending.withUnsafeBufferPointer({ try model.detect($0) }) else {
+                skipped += Double(pending.count - 8000) / 16000
                 pending.removeFirst(pending.count - 8000)
                 return nil
             }
@@ -168,9 +243,6 @@ private final class PreviewDecoder {
             let final = try stream.finish()
             if !final.isEmpty { text = final }
             completed = text.isEmpty ? previous : text
-            self.stream = nil
-            frames = 0
-            previous = ""
             return text.isEmpty ? nil : String(text.suffix(180))
         }
         guard !text.isEmpty, previous != text else { return nil }
@@ -204,9 +276,21 @@ public enum LiveCaption: Sendable, Equatable {
         if signal == .noInput {
             return channel.began.duration(to:now) < .seconds(4) ? .listening : .noInput
         }
-        if let (line, time) = channel.last, time.duration(to:now) < .seconds(10) { return .words(line) }
+        if let (line, time) = channel.last, time.duration(to:now) < .seconds(10) {
+            if system, let (mic, timestamp) = channels[false]?.last,
+               max(timestamp, time) - min(timestamp, time) <= .milliseconds(500),
+               Self.sameCaption(line, mic) {
+                return signal
+            }
+            return .words(line)
+        }
         return signal
     }
+    nonisolated static func sameCaption(_ lhs: String, _ rhs: String) -> Bool {
+        let key = LiveSegment.normalized(lhs)
+        return key.count >= 3 && key == LiveSegment.normalized(rhs)
+    }
+
     private var engine: AVAudioEngine?
     private var sources: [(PreviewFeed, Task<LiveResult, Never>)] = []
     private var generation = UUID()
@@ -271,7 +355,7 @@ public enum LiveCaption: Sendable, Equatable {
             result.segments += output.segments
             if output.incomplete { result.incomplete = true }
         }
-        result.segments.sort { $0.start < $1.start }
+        result.segments = LiveSegment.merged(result.segments)
         return result
     }
 }

@@ -57,8 +57,11 @@ func preview() async throws {
         feed.pipe.continuation.finish()
         let final = await feed.run(url: url) { value in lines.continuation.yield(value) }
         #expect(!final.incomplete)
-        #expect(final.segments.count == 1)
-        #expect(final.segments.first?.text.lowercased().contains("пятниц") == true)
+        try #require(final.segments.count == 2)
+        #expect(final.segments.first?.text.lowercased().contains("сегодня") == true)
+        #expect(final.segments.last?.text.lowercased().contains("пятниц") == true)
+        #expect(final.segments.allSatisfy { $0.start < $0.end })
+        #expect(final.segments[0].start < final.segments[1].start)
         lines.continuation.finish()
         var results = [String]()
         for await line in lines.stream { results.append(line) }

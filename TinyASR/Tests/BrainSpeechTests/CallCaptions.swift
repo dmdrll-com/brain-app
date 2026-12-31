@@ -69,4 +69,61 @@ import Testing
     #expect(preview.caption(system:true) == .unavailable)
     #expect(preview.caption(system:false) == .unavailable)
 }
+
+@Test func phraseTimingAndEchoes() {
+    let words: [TinyRecognizer.Word] = [
+        .init(text: "Green", start: 0.2, end: 0.5),
+        .init(text: "bicycle", start: 0.5, end: 1),
+        .init(text: "outside.", start: 1, end: 1.5),
+        .init(text: "Friday", start: 1.6, end: 2),
+        .init(text: "Morning", start: 3, end: 4)
+    ]
+    let mic = LiveSegment.phrases(words, system: false, offset: 50, limit: 53.5)
+    #expect(mic.map(\.start) == [50.2, 51.6, 53])
+    #expect(mic.map(\.end) == [51.5, 52, 53.5])
+    let echo = LiveSegment(system: true, start: 50, end: 51.4, text: "green bicycle outside!")
+    let repeatLater = LiveSegment(system: true, start: 55, end: 56, text: echo.text)
+    let reply = LiveSegment(system: true, start: 50, end: 51, text: "A different phrase")
+    let merged = LiveSegment.merged(mic + [echo, reply, repeatLater])
+    #expect(merged.map(\.text) == [reply.text] + mic.map(\.text) + [repeatLater.text])
+    #expect(LiveSegment.merged([echo, echo]).count == 2)
+    #expect(LivePreview.sameCaption(mic[0].text, echo.text))
+    #expect(!LivePreview.sameCaption("Yes", "Yes"))
+    #expect(!LivePreview.sameCaption(mic[0].text, reply.text))
+    let padded = LiveSegment.phrases(words, system: false, offset: 2, limit: 2.1)
+    #expect(!padded.isEmpty && padded.allSatisfy { $0.start < $0.end && $0.end <= 2.1 })
+}
+
+@Test("A late phrase on both inputs has a single, speech-relative timestamp",
+      .enabled(if: ProcessInfo.processInfo.environment["BRAIN_CALL_FIXTURES"] != nil))
+@MainActor func lateLoopback() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["BRAIN_CALL_FIXTURES"])
+    let file = try AVAudioFile(forReading: URL(fileURLWithPath: path).appendingPathComponent("mac.wav"))
+    let model = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".tinyasr/models/en-ru-uk.tzf")
+    let preview = LivePreview()
+    let mic = PreviewFeed(), system = PreviewFeed()
+    let format = file.processingFormat
+    let capacity = AVAudioFrameCount(format.sampleRate / 5)
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity))
+    let silence = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity))
+    silence.frameLength = capacity
+    silence.floatChannelData![0].update(repeating: 0, count: Int(capacity))
+    for _ in 0..<250 { mic.accept(silence); system.accept(silence) }
+    while file.framePosition < file.length {
+        try file.read(into: buffer, frameCount: capacity)
+        mic.accept(buffer)
+        system.accept(buffer)
+    }
+    for _ in 0..<35 { mic.accept(silence); system.accept(silence) }
+    preview.listen(mic, url: model, system: false)
+    preview.listen(system, url: model, system: true)
+    let result = await preview.stop()
+    #expect(!result.incomplete)
+    let matches = result.segments.filter { $0.text.lowercased().contains("bicycle") }
+    #expect(matches.count == 1)
+    let phrase = try #require(matches.first)
+    #expect(phrase.start >= 49 && phrase.start < 54)
+    #expect(phrase.end > phrase.start && phrase.end < 59)
+}
 #endif

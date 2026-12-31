@@ -71,8 +71,9 @@ public final class TinyRecognizer {
         private let owner: TinyRecognizer
         private let session: OpaquePointer
         private var ended = false
-        private var committed = [String]()
-        private var partial = [String]()
+        private var committed = [Word]()
+        private var partial = [Word]()
+        var words: [Word] { committed + partial }
         private struct Event: Decodable { let type: String; let words, open, tail: [Word]? }
         public init(owner: TinyRecognizer, language: String) throws {
             self.owner = owner
@@ -94,13 +95,13 @@ public final class TinyRecognizer {
             guard let ptr else { throw TinyError.decode }
             for event in try JSONDecoder().decode([Event].self, from: Data(bytes: ptr, count: strlen(ptr))) {
                 switch event.type {
-                case "commit": committed += (event.words ?? []).map(\.text); partial.removeAll()
-                case "replace": committed = (event.words ?? []).map(\.text); partial.removeAll()
-                case "partial": partial = ((event.open ?? []) + (event.tail ?? [])).map(\.text)
+                case "commit": committed += (event.words ?? []); partial.removeAll()
+                case "replace": committed = (event.words ?? []); partial.removeAll()
+                case "partial": partial = ((event.open ?? []) + (event.tail ?? []))
                 default: break
                 }
             }
-            return (committed + partial).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            return words.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 }
