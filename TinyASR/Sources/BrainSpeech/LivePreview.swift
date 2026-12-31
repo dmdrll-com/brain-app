@@ -109,14 +109,16 @@ extension LiveSegment {
             for i in mic[micIndex...] {
                 let voice = ordered[i]
                 if voice.start >= sound.end { break }
-                guard abs(voice.end - sound.end) <= 0.35, sound.start >= voice.start - 0.35 else { continue }
+                // A missing final token can shorten the copy by up to one word.
+                guard (-0.35...0.60).contains(voice.end - sound.end),
+                      sound.start >= voice.start - 0.35 else { continue }
                 if index > 0 {
                     let previous = ordered[mac[index - 1]]
                     if previous.start < voice.start && previous.end > voice.start &&
                         sound.start - previous.end <= 0.8 { continue }
                 }
                 let direct = keys[i], copy = keys[j]
-                if copy.count >= 7, direct.count > copy.count,
+                if abs(voice.end - sound.end) <= 0.35, copy.count >= 7, direct.count > copy.count,
                    direct.suffix(copy.count).elementsEqual(copy) {
                     echoes.insert(j)
                 } else if abs(voice.start - sound.start) <= 0.35,

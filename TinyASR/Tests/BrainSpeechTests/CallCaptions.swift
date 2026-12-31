@@ -167,7 +167,9 @@ func splitCallEcho() {
         return LiveSegment.merged([voice, copy]).count
     }
     #expect(count(line.replacingOccurrences(of: "suitcase is", with: "suitcases")) == 1)
-    #expect(count("The purple suitcase is at the train station. Our next dating starts on Monday at") == 1)
+    let truncated = "The purple suitcase is at the train station. Our next dating starts on Monday at"
+    #expect(count(truncated, end: 11.062) == 1)
+    #expect(count(truncated, end: 10.8) == 2)
     #expect(count("The purple suitcase is at the train station. Our next meeting starts on Tuesday at") == 2)
     #expect(LivePreview.sameCaption(line.replacingOccurrences(of: "suitcase is", with: "suitcases"), line))
     let tail = "Our next meeting starts on Monday at 9."
