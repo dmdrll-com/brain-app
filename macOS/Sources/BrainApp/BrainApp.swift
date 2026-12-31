@@ -44,7 +44,6 @@ struct BrainApp: App {
         let presenter = AppWindowPresenter()
         let panel = RecordingPanel()
         let reviewPresenter = AppWindowPresenter()
-        let inboxPresenter = AppWindowPresenter()
         let preferences = isolatedRoot == nil || sandboxQA ? UserDefaults.standard : UserDefaults(suiteName: "\(Bundle.main.bundleIdentifier ?? "Brain").isolated")!
         if isolatedRoot != nil { preferences.set(false, forKey: "BrainAutomaticallyRecordMeet") }
         let notesFolder = TranscriptsFolderController(defaults: preferences,
@@ -80,30 +79,6 @@ struct BrainApp: App {
         if let grant = notesFolder.shared { inbox.useShared(grant) }
         workflow.connectedTranscriptFolders = inbox.connectedFolders
         inbox.onFoldersChanged = { workflow.connectedTranscriptFolders = $0 }
-        let showInbox: @MainActor () -> Void = {
-            guard notesFolder.isSetupComplete else {
-                presenter.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: 640)) {
-                    BrainSettingsView(launchAtLogin: launch, notesFolder: notesFolder, meeting: workflow, localConnection: connection, inbox: inbox)
-                }
-                return
-            }
-            inboxPresenter.show(title: "Inbox", defaultSize: NSSize(width: 900, height: 620), undoManager: inbox.deletionUndoManager) {
-                InboxView(inbox: inbox, recordings: workflow, hasRecording: { id in workflow.meetDrafts.contains { $0.id.rawValue == id } },
-                    canDeleteRecording: { !workflow.isProcessing(MeetingID(rawValue: $0)) },
-                    recordingReportSource: { workflow.transcriptionProblemReportSource(for: MeetingID(rawValue: $0)) },
-                    retryRecording: { id, language in
-                        guard !workflow.canStop, workflow.phase != .starting else { return }
-                        workflow.openMeetDraft(MeetingID(rawValue: id))
-                        guard workflow.canRetranscribe else { return }
-                        Task { await workflow.retranscribe(language: language) }
-                    }) { id in
-                    workflow.openMeetDraft(MeetingID(rawValue: id))
-                    reviewPresenter.show(title: "Transcript", defaultSize: NSSize(width: 760, height: 680)) {
-                        MeetingReviewView(meeting: workflow, close: { reviewPresenter.close() })
-                    }
-                }
-            }
-        }
         _inbox = StateObject(wrappedValue: inbox)
         _localConnection = StateObject(wrappedValue: connection)
         _notesFolder = StateObject(wrappedValue: notesFolder)
@@ -112,7 +87,7 @@ struct BrainApp: App {
         _settingsWindow = StateObject(wrappedValue: presenter)
         let controls = BrainMenuView(meeting: workflow, launchAtLogin: launch, notesFolder: notesFolder,
                                      settingsWindow: presenter, localConnection: connection, inbox: inbox,
-                                     showInbox: showInbox, closePanel: { [weak panel] in panel?.close() })
+                                     closePanel: { [weak panel] in panel?.close() })
         panel.install(controls)
         let menu = BrainMenuBarController(meeting: workflow, panel: panel) {
             if workflow.phase == .failed {
@@ -307,68 +282,62 @@ struct BrainMenuView: View {
     @ObservedObject var settingsWindow: AppWindowPresenter
     @ObservedObject var localConnection: MeetLocalConnectionController
     @ObservedObject var inbox: InboxController
-    let showInbox: () -> Void
     let closePanel: () -> Void
 
     private var canvas: CGFloat { min(display.canvas, 216) }
 
     var body: some View {
-        // Overlays keep the recording button centered even with two full caption rows.
-        recordingButton
-            .overlay(alignment: .top) {
-                if meeting.canStop {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        let elapsed = timerText(meeting.recordingElapsed() ?? 0)
-                        Text(elapsed)
-                            .font(.title2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(meeting.phase == .paused ? "Recording paused" : "Recorded time")
-                            .accessibilityValue(elapsed)
-                    }
-                    .fixedSize()
-                    .padding(.bottom, 16)
-                    .alignmentGuide(.top) { $0[.bottom] }
-                    .allowsHitTesting(false)
+        RecordingControls {
+            if meeting.canStop {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let elapsed = timerText(meeting.recordingElapsed() ?? 0)
+                    Text(elapsed)
+                        .font(.title2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(meeting.phase == .paused ? "Recording paused" : "Recorded time")
+                        .accessibilityValue(elapsed)
                 }
+                .fixedSize()
+                .allowsHitTesting(false)
             }
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .bottom) {
-                if preview.active {
-                    LiveCaptions(preview: preview)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 16)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .alignmentGuide(.bottom) { $0[.top] }
-                }
+        } control: {
+            recordingButton
+        } captions: {
+            if preview.active {
+                LiveCaptions(preview: preview)
+                    .padding(.horizontal, 12)
             }
-            .frame(width: RecordingPanel.size.width, height: RecordingPanel.size.height)
-            .overlay(alignment: .top) { header }
-            .overlay(alignment: .bottom) { footer }
-            .background(Color(white: 0.052).ignoresSafeArea())
-            .environment(\.colorScheme, .dark)
-            .background(RecordingScreenObserver { display.update(screen: $0) }.frame(width: 0, height: 0))
+        }
+        .overlay(alignment: .top) { header }
+        .background(Color(white: 0.052).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .background(RecordingScreenObserver { display.update(screen: $0) }.frame(width: 0, height: 0))
     }
 
     private var header: some View {
         HStack {
             Text("Brain").font(.system(size: 28, weight: .semibold))
             Spacer()
-            Button {
-                closePanel()
-                showInbox()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "tray").font(.title2)
-                    if !inbox.items.isEmpty { Text(inbox.items.count.formatted()).monospacedDigit() }
+            Menu {
+                Button("Settings…", action: showSettings)
+                Button("Open Inbox in Finder") {
+                    if notesFolder.revealInbox() { closePanel() }
+                    else { showSettings() }
                 }
-                .frame(minWidth: 32, minHeight: 32)
-                .contentShape(Rectangle())
+                Divider()
+                Button("Quit Brain") { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title2)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help("Open Inbox")
-            .accessibilityLabel("Inbox")
-            .accessibilityValue(inbox.items.count.formatted())
-            .accessibilityIdentifier("brain.inbox")
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .focusEffectDisabled()
+            .accessibilityLabel("Brain menu")
+            .accessibilityIdentifier("brain.menu")
         }
         .padding(.horizontal, 24)
         .padding(.top, 36)
@@ -406,35 +375,11 @@ struct BrainMenuView: View {
         .accessibilityIdentifier("brain.recording.toggle")
     }
 
-    private var footer: some View {
-        ZStack {
-            BrainFooter().padding(.horizontal, 56)
-            HStack {
-                Button {
-                    closePanel()
-                    settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
-                        BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
-                    }
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.title2)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .help("Settings")
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("brain.settings")
-                Spacer()
-                Button {
-                    NSApp.terminate(nil)
-                } label: {
-                    Text("Quit").frame(minWidth: 44, minHeight: 32).contentShape(Rectangle())
-                }
-            }
-            .buttonStyle(.plain)
+    private func showSettings() {
+        closePanel()
+        settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
+            BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 14)
     }
 
     private func timerText(_ elapsed: TimeInterval) -> String {
@@ -685,7 +630,16 @@ private struct MeetingReviewView: View {
     }
 }
 
+private extension TranscriptsFolderController {
+    func revealInbox() -> Bool {
+        guard canRevealFolder else { return false }
+        return NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folderURL.path)
+    }
+}
+
 private struct BrainSettingsView: View {
+    @StateObject private var inboxPresenter = AppWindowPresenter()
+    @StateObject private var reviewPresenter = AppWindowPresenter()
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @ObservedObject var notesFolder: TranscriptsFolderController
     @ObservedObject var meeting: MeetingWorkflowController
@@ -731,7 +685,7 @@ private struct BrainSettingsView: View {
                         .font(.caption).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     HStack {
                         Button("Reveal in Finder") {
-                            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: notesFolder.folderURL.path)
+                            _ = notesFolder.revealInbox()
                         }
                         .disabled(!notesFolder.canRevealFolder)
                         Spacer()
@@ -813,11 +767,38 @@ private struct BrainSettingsView: View {
                 }
                 if let error = meeting.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
                 if let error = launchAtLogin.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
-                Text(AppVersion.text).font(.caption).foregroundStyle(.secondary)
+                if !meeting.unprocessedRecordings.isEmpty {
+                    Button("Saved Recordings…", action: showSavedRecordings)
+                }
+                BrainVersionLink()
             }
         }
         .formStyle(.grouped).padding(8)
-        .task { launchAtLogin.refresh(); await meeting.checkMeetConnection() }
+        .task {
+            launchAtLogin.refresh()
+            meeting.refreshUnprocessedRecordings()
+            await meeting.checkMeetConnection()
+        }
+    }
+
+    private func showSavedRecordings() {
+        let workflow = meeting
+        inboxPresenter.show(title: "Saved Recordings", defaultSize: NSSize(width: 900, height: 620), undoManager: inbox.deletionUndoManager) {
+            InboxView(inbox: inbox, recordings: workflow, hasRecording: { id in workflow.meetDrafts.contains { $0.id.rawValue == id } },
+                canDeleteRecording: { !workflow.isProcessing(MeetingID(rawValue: $0)) },
+                recordingReportSource: { workflow.transcriptionProblemReportSource(for: MeetingID(rawValue: $0)) },
+                retryRecording: { id, language in
+                    guard !workflow.canStop, workflow.phase != .starting else { return }
+                    workflow.openMeetDraft(MeetingID(rawValue: id))
+                    guard workflow.canRetranscribe else { return }
+                    Task { await workflow.retranscribe(language: language) }
+                }) { id in
+                workflow.openMeetDraft(MeetingID(rawValue: id))
+                reviewPresenter.show(title: "Transcript", defaultSize: NSSize(width: 760, height: 680)) {
+                    MeetingReviewView(meeting: workflow, close: { reviewPresenter.close() })
+                }
+            }
+        }
     }
 
     private func finishSetup() {

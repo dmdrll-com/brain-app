@@ -7,15 +7,41 @@ import Testing
 
 @MainActor
 struct StatusPanelTests {
-    @Test func footerUsesBundleMetadata() throws {
+    @Test(arguments: [48, 84, 216])
+    func timerAndCaptionsStayClearOfControl(diameter: Int) throws {
+        for active in [false, true] {
+            let controls = RecordingControls {
+                if active { Color.white.frame(height: 24) }
+            } control: {
+                Color.white.frame(width: CGFloat(diameter), height: CGFloat(diameter))
+            } captions: {
+                if active { Color.white.frame(height: 80) }
+            }
+            let image = try #require(ImageRenderer(content: controls).cgImage)
+            let pixels = NSBitmapImageRep(cgImage: image)
+            #expect(image.width == 400 && image.height == 610)
+            let top = 305 - diameter / 2
+            let bottom = top + diameter
+            let occupied = (0..<image.height).filter {
+                (pixels.colorAt(x: 200, y: $0)?.alphaComponent ?? 0) > 0.5
+            }
+            var expected = Array(top..<bottom)
+            if active {
+                expected = Array((top - 40)..<(top - 16)) + expected + Array((bottom + 16)..<(bottom + 96))
+            }
+            #expect(occupied == expected)
+        }
+    }
+
+    @Test func settingsLinkUsesBundleMetadata() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).bundle")
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let info = ["CFBundleIdentifier": "test.brain.panel", "CFBundleVersion": "987", "CFBundleShortVersionString": "1.2.3"]
         try PropertyListEncoder().encode(info).write(to: root.appendingPathComponent("Info.plist"))
         let bundle = try #require(Bundle(url: root))
-        #expect(BrainFooter.title(bundle: bundle) == "brain.dmdrll.com · 1.2.3 (987)")
-        #expect(BrainFooter.site.absoluteString == "https://brain.dmdrll.com/")
+        #expect(BrainVersionLink.title(bundle: bundle) == "brain.dmdrll.com · 1.2.3 (987)")
+        #expect(BrainVersionLink.site.absoluteString == "https://brain.dmdrll.com/")
     }
 
     // Exercise Brain's status item, not a separate mock panel. No recording or call monitoring.
@@ -48,7 +74,7 @@ struct StatusPanelTests {
         panel.install(BrainMenuView(meeting: workflow, launchAtLogin: LaunchAtLoginController(),
             notesFolder: folder, settingsWindow: AppWindowPresenter(),
             localConnection: MeetLocalConnectionController(workflow: workflow, extensionID: "", namespace: suite, enabled: false),
-            inbox: InboxController(inboxURL: notes, defaults: defaults, stateRoot: root), showInbox: {},
+            inbox: InboxController(inboxURL: notes, defaults: defaults, stateRoot: root),
             closePanel: { [weak panel] in panel?.close() }))
         let button = try #require(status.item.button)
         #expect(button.image != nil)

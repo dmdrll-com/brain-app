@@ -46,7 +46,7 @@ final class RecordingPanel {
     }
 }
 
-struct BrainFooter: View {
+struct BrainVersionLink: View {
     static let site = URL(string: "https://brain.dmdrll.com/")!
     static func title(bundle: Bundle = .main) -> String {
         "brain.dmdrll.com · \(AppVersion.number(bundle: bundle))"
@@ -61,6 +61,22 @@ struct BrainFooter: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         .accessibilityIdentifier("brain.version")
+    }
+}
+
+struct RecordingControls<TimerLabel: View, Control: View, Captions: View>: View {
+    @ViewBuilder var timer: TimerLabel
+    @ViewBuilder var control: Control
+    @ViewBuilder var captions: Captions
+
+    var body: some View {
+        // Equal slots keep the button centered even when either label is absent.
+        VStack(spacing: 16) {
+            VStack { timer }.frame(height: 96, alignment: .bottom)
+            control
+            VStack { captions }.frame(height: 96, alignment: .top)
+        }
+        .frame(width: RecordingPanel.size.width, height: RecordingPanel.size.height)
     }
 }
 
