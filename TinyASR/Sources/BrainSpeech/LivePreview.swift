@@ -100,6 +100,25 @@ extension LiveSegment {
         }
         match(mic, against: mac)
         match(mac, against: mic)
+        // System audio can carry earlier speech into the first half of a
+        // loopback. Keep both system fragments intact to preserve that prefix.
+        var cursor = 0
+        for i in mic where !echoes.contains(i) && keys[i].count >= 12 {
+            let voice = ordered[i]
+            while cursor < mac.count && ordered[mac[cursor]].end <= voice.start { cursor += 1 }
+            guard cursor + 1 < mac.count else { continue }
+            let a = mac[cursor], b = mac[cursor + 1]
+            let left = ordered[a], right = ordered[b]
+            let split = keys[i].count - keys[b].count
+            guard !echoes.contains(a), !echoes.contains(b),
+                  left.start < voice.start, left.end > voice.start,
+                  (0...0.8).contains(right.start - left.end),
+                  right.start < voice.end, abs(right.end - voice.end) <= 0.55,
+                  split >= 5, keys[a].count > split, keys[b].count >= 5,
+                  keys[a].suffix(split).elementsEqual(keys[i].prefix(split)),
+                  keys[i].suffix(keys[b].count).elementsEqual(keys[b]) else { continue }
+            echoes.insert(i)
+        }
         return ordered.indices.compactMap { echoes.contains($0) ? nil : ordered[$0] }
     }
 

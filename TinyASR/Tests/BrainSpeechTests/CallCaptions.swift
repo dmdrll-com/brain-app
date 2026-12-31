@@ -138,6 +138,21 @@ func splitCallEcho() {
     }
 }
 
+@Test func loopbackWithEarlierSystemSpeech() {
+    let first = LiveSegment(system: true, start: 131.6, end: 136.6,
+        text: "Please keep these earlier words. The green bicycle is at the library.")
+    let last = LiveSegment(system: true, start: 136.9, end: 139.3,
+        text: "Our next meeting starts on Friday at nine.")
+    let text = "The green bicycle is at the library. " + last.text
+    func merged(_ words: String, start: Double = 134.5) -> [String] {
+        let mic = LiveSegment(system: false, start: start, end: start + 4.8, text: words)
+        return LiveSegment.merged([last, mic, first]).map(\.text)
+    }
+    #expect(merged(text) == [first.text, last.text])
+    #expect(merged(text.replacingOccurrences(of: "green", with: "blue")).count == 3)
+    #expect(merged(text, start: 140).count == 3)
+}
+
 @Test func overlappingLoopbackPreservesUncertainWords() {
     let mic = LiveSegment(system: false, start: 15.3, end: 20.4,
         text: "The orange umbrella is on the kitchen table, our next meeting starts on Tuesday at 10.")
