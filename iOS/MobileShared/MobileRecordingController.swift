@@ -13,7 +13,7 @@ import WatchKit
 @MainActor
 final class MobileRecordingController: NSObject, ObservableObject {
     static let shared = MobileRecordingController()
-    nonisolated static let pendingToggleKey = "brain.recording.pending-toggles"
+    nonisolated static let pendingStartKey = "brain.recording.pending-start"
     @Published private(set) var isRecording = false
     private(set) var recordingStartedAt: ContinuousClock.Instant?
     @Published private(set) var isStarting = false
@@ -58,9 +58,9 @@ final class MobileRecordingController: NSObject, ObservableObject {
     }
 
     func consumeShortcut() {
-        let count = min(8, UserDefaults.standard.integer(forKey: Self.pendingToggleKey))
-        UserDefaults.standard.removeObject(forKey: Self.pendingToggleKey)
-        for _ in 0..<max(0, count) { toggle() }
+        guard let requested = UserDefaults.standard.object(forKey: Self.pendingStartKey) as? Date else { return }
+        UserDefaults.standard.removeObject(forKey: Self.pendingStartKey)
+        if (0..<10).contains(Date().timeIntervalSince(requested)) { start() }
     }
 
     func toggle() {
@@ -69,7 +69,7 @@ final class MobileRecordingController: NSObject, ObservableObject {
 
     var liveBusy = false
 
-    private func start() {
+    func start() {
         guard !liveBusy, !finishing else { return }
         guard !isRecording, !isStarting else { return }
         #if os(iOS)
@@ -99,7 +99,25 @@ final class MobileRecordingController: NSObject, ObservableObject {
                 try session.setCategory(.record, mode: .default)
                 try session.setActive(true)
                 try LivePreview.shared.start(url: SpeechModel.selected.url(), microphone: true)
-                current = RecordingManifest()
+                let sessionRecord = RecordingManifest()
+                current = sessionRecord
+                let destination = try? RecordingDestinations.inboxFolder()
+                let archive = self.archive
+                LivePreview.shared.checkpoint { segments in
+                    var draft = sessionRecord
+                    draft.duration = segments.last?.end ?? 0
+                    draft.transcript = segments.map(\.text).joined(separator: " ")
+                    draft.state = .complete
+                    draft.liveDigest = (try? archive.load(draft.id))?.liveDigest
+                    try archive.save(draft)
+                    guard let destination else { throw CocoaError(.fileWriteNoPermission) }
+                    let access = destination.scope?.startAccessingSecurityScopedResource() ?? false
+                    defer { if access { destination.scope?.stopAccessingSecurityScopedResource() } }
+                    draft.liveDigest = try RecordingExportWriter.checkpoint(draft, toInbox: destination.folder)
+                    draft.exportedToInbox = true
+                    draft.exported = true
+                    try archive.save(draft)
+                }
                 recordingStartedAt = .now
                 isRecording = true; status = "Recording"
                 #if os(iOS)
@@ -142,7 +160,8 @@ final class MobileRecordingController: NSObject, ObservableObject {
             }
             record.transcript = text
             record.recognitionModel = SpeechModel.selected.title
-            record.kind = RecordingManifest.filingKind(text: text, duration: record.duration)
+            // Keep the same Voice note filename even across the five-minute threshold.
+            record.liveDigest = (try? archive.load(record.id))?.liveDigest
             record.state = .complete
             do {
                 try archive.save(record)
@@ -160,7 +179,7 @@ final class MobileRecordingController: NSObject, ObservableObject {
     func resumePending() {
         reload()
         #if os(iOS)
-        for record in recordings {
+        for record in recordings where record.id != current?.id && !finishing {
             let awaitingExport = record.state == .complete && !record.exported && record.lightCommand == nil && record.kind != .shopping
             if record.state == .pending || record.state == .interrupted || awaitingExport {
                 process(record.id)
@@ -310,7 +329,7 @@ final class MobileRecordingController: NSObject, ObservableObject {
     }
     #endif
 
-    private func reload() { recordings = archive.recordings() }
+    private func reload() { recordings = archive.recordings().filter { $0.id != current?.id } }
     private func fail(_ message: String) {
         status = isRecording ? "Recording — previous operation needs attention" : message
         errorMessage = message

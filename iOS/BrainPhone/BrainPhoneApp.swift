@@ -131,9 +131,9 @@ private struct PhoneRootView: View {
 
     private var inboxScreen: some View {
         NavigationStack {
-            InboxView(items: inbox.items, issues: inbox.issues, destinations: inbox.destinations,
+            InboxView(items: inbox.items, issues: inbox.issues,
                       refresh: inbox.refresh, preview: inbox.preview,
-                      nativePreviewAccess: inbox.nativePreviewAccess, move: inbox.move)
+                      nativePreviewAccess: inbox.nativePreviewAccess)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         NavigationLink("Notes") {
@@ -179,7 +179,7 @@ private struct PhoneRootView: View {
                 }
                 .onOpenURL { url in
                     guard url.scheme == "brain" else { return }
-                    if url.host == "capture" { recording.toggle() }
+                    if url.host == "capture" { recording.start() }
                 }
         }
     }
@@ -190,10 +190,8 @@ private struct RecordingSettingsView: View {
     @ObservedObject private var recording = MobileRecordingController.shared
     @State private var chooseFolder = false
     @State private var connecting = false
-    private enum FolderChoice { case shared, inbox, destination, parent }
+    private enum FolderChoice { case shared, inbox }
     @State private var folderChoice = FolderChoice.inbox
-    @State private var folderName = ""
-    @State private var askForFolderName = false
     @State private var folderIssue: String?
     @State private var refreshID = UUID()
     @Environment(\.dismiss) private var dismiss
@@ -213,7 +211,7 @@ private struct RecordingSettingsView: View {
                     if let shared = try? SharedFolders.restore() {
                         Text(shared.file.path(percentEncoded: false)).font(.caption).textSelection(.enabled)
                     }
-                    Text("Choose the same Brain folder in iCloud Drive on iPhone and Mac. Brain uses Inbox for new transcripts and BrainFolders.json for sorting folders. Choose destinations inside Brain, outside Inbox. Previous files stay in place.")
+                    Text("Choose the same Brain folder in iCloud Drive on iPhone and Mac. Brain saves each transcript in Inbox. Previous files stay in place.")
                         .font(.footnote)
                     Button(SharedFolders.configured() ? "Switch to Local Folder Settings…" : "Choose Inbox Folder…") {
                         folderChoice = .inbox
@@ -225,28 +223,6 @@ private struct RecordingSettingsView: View {
                         .font(.footnote)
                 }.id(refreshID)
                 TranscriptionModelSection(busy: recording.isRecording || recording.isStarting || recording.hasPendingProcessing)
-                Section("Destination Folders") {
-                    ForEach(inbox.destinations) { folder in
-                        LabeledContent {
-                            Button("Disconnect") {
-                                Task {
-                                    do { try await inbox.disconnect(folder) }
-                                    catch { folderIssue = error.localizedDescription }
-                                }
-                            }
-                        } label: {
-                            Label(folder.name, systemImage: "folder")
-                        }
-                    }
-                    Button("Add Destination Folder…") {
-                        folderChoice = .destination
-                        chooseFolder = true
-                    }
-                    Button("Create Destination Folder…") {
-                        folderName = ""
-                        askForFolderName = true
-                    }
-                }
                 Section("Apple Watch") {
                     NavigationLink("Session History") { WatchSessionHistory() }
                 }
@@ -329,22 +305,6 @@ private struct RecordingSettingsView: View {
                             } catch { folderIssue = error.localizedDescription }
                         }
                         return
-                    case .destination:
-                        Task {
-                            do { try await inbox.connect(folder) }
-                            catch { folderIssue = error.localizedDescription }
-                        }
-                        return
-                    case .parent:
-                        Task {
-                            do {
-                                try await inbox.createDestination(named: folderName, in: folder)
-                                await inbox.refresh()
-                            } catch {
-                                folderIssue = "Could not create the destination folder. \(error.localizedDescription)"
-                            }
-                        }
-                        return
                     case .inbox:
                         try RecordingDestinations.setMarkdownFolder(folder)
                         inbox.invalidateInbox()
@@ -354,18 +314,6 @@ private struct RecordingSettingsView: View {
                     Task { await inbox.refresh() }
                 }
                 catch { folderIssue = "Folder access was not saved. Choose the folder again." }
-            }
-            .alert("New Destination Folder", isPresented: $askForFolderName) {
-                TextField("Folder name", text: $folderName)
-                Button("Choose Parent Folder") {
-                    folderChoice = .parent
-                    Task { @MainActor in
-                        await Task.yield()
-                        chooseFolder = true
-                    }
-                }
-                .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Cancel", role: .cancel) {}
             }
             .alert("Folder Access", isPresented: Binding(get: { folderIssue != nil }, set: { if !$0 { folderIssue = nil } })) {
                 Button("OK") { folderIssue = nil }

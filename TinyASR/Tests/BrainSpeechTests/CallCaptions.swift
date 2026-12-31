@@ -24,6 +24,11 @@ import Testing
     #expect(feed.signal(at:.now + .seconds(5)) == .noInput)
 }
 
+private actor DraftProbe {
+    var latest = [LiveSegment]()
+    func receive(_ segments: [LiveSegment]) { latest = segments }
+}
+
 @Test("Both call captions update before Stop", .enabled(if:ProcessInfo.processInfo.environment["BRAIN_CALL_FIXTURES"] != nil))
 @MainActor func independentCallCaptions() async throws {
     let directory = URL(fileURLWithPath:try #require(ProcessInfo.processInfo.environment["BRAIN_CALL_FIXTURES"]))
@@ -49,6 +54,8 @@ import Testing
             } else { feed.accept(buffer) }
         }
     }
+    let probe = DraftProbe()
+    preview.checkpoint(every: .milliseconds(20)) { await probe.receive($0) }
     try push(mic,"mic",stereo:false)
     try push(mac,"mac",stereo:true)
     var both = false
@@ -62,6 +69,15 @@ import Testing
         try await Task.sleep(for:.milliseconds(25))
     }
     #expect(both)
+    for _ in 0..<100 {
+        let snapshot = await probe.latest
+        if snapshot.contains(where: { $0.system && $0.text.lowercased().contains("bicycle") })
+            && snapshot.contains(where: { !$0.system && $0.text.lowercased().contains("пятниц") }) { break }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let beforeStop = await probe.latest
+    #expect(beforeStop.contains { $0.system && $0.text.lowercased().contains("bicycle") })
+    #expect(beforeStop.contains { !$0.system && $0.text.lowercased().contains("пятниц") })
     let output = await preview.stop()
     #expect(!output.incomplete)
     #expect(output.segments.contains { $0.system && $0.text.lowercased().contains("bicycle") })

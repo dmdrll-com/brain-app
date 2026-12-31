@@ -11,7 +11,7 @@ import WatchKit
 struct RecordVoiceCommandIntent: AppIntent {
     static let title: LocalizedStringResource = "Record in Brain"
     static let description = IntentDescription(
-        "Start or stop local transcription."
+        "Start local transcription."
     )
     static let openAppWhenRun = true
 
@@ -19,10 +19,10 @@ struct RecordVoiceCommandIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         #if os(iOS)
         let active = UIApplication.shared.applicationState == .active
-        if active { MobileRecordingController.shared.toggle() }
+        if active { MobileRecordingController.shared.start() }
         else {
-            let key = MobileRecordingController.pendingToggleKey
-            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: key) + 1, forKey: key)
+            let key = MobileRecordingController.pendingStartKey
+            UserDefaults.standard.set(Date(), forKey: key)
         }
         #else
         LiveNote.shared.handleCaptureLaunch()

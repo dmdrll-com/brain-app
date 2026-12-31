@@ -1,5 +1,6 @@
 import BrainCore
 import Foundation
+import CryptoKit
 
 public enum RecordingExportWriter {
     public static func export(_ record: RecordingManifest, to folder: URL) throws {
@@ -30,10 +31,35 @@ public enum RecordingExportWriter {
         try exportMarkdown(record, root: folder, useLegacyLayout: false, copyID: UUID())
     }
 
+    private static func replaceDraft(_ file: URL, markdown: String, expected: Data) throws {
+        var error: NSError?
+        var result: Result<Void, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: file, options: .forMerging, error: &error) { url in
+            result = Result {
+                let previous = try Data(contentsOf: url)
+                let next = Data(markdown.utf8)
+                if previous == next { return }
+                guard Data(SHA256.hash(data: previous)) == expected else { throw CocoaError(.fileWriteFileExists) }
+                try next.write(to: url, options: .atomic)
+            }
+        }
+        if let error { throw error }
+        guard let result else { throw CocoaError(.fileWriteUnknown) }
+        try result.get()
+    }
+
+    public static func checkpoint(_ record: RecordingManifest, toInbox folder: URL) throws -> Data {
+        var digest: Data?
+        try exportMarkdown(record, root: folder, useLegacyLayout: false, draft: { digest = $0 })
+        guard let digest else { throw CocoaError(.fileWriteUnknown) }
+        return digest
+    }
+
     private static func exportMarkdown(
-        _ record: RecordingManifest, root: URL, useLegacyLayout: Bool, copyID: UUID? = nil
+        _ record: RecordingManifest, root: URL, useLegacyLayout: Bool, copyID: UUID? = nil, draft onDraft: ((Data) -> Void)? = nil
     ) throws {
         guard let text = record.transcript, !text.isEmpty else { return }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let publisher = BrainVaultPublisher(vaultRoot: root)
 
         let calendar = Calendar(identifier: .gregorian)
@@ -66,8 +92,14 @@ public enum RecordingExportWriter {
             markdown += "\n*\(model) · \(String(format: "%.1f", seconds)) s*\n"
         }
         let proposal = BrainChangeProposal(relativePath: path, markdown: markdown, approvalKey: id.description)
-        let preview = try publisher.preview(proposal)
-        try publisher.publish(preview, approvedKey: proposal.approvalKey)
+        if let digest = record.liveDigest, !useLegacyLayout, copyID == nil {
+            let file = try publisher.destination(forRelativePath: path)
+            try replaceDraft(file, markdown: markdown, expected: digest)
+        } else {
+            let preview = try publisher.preview(proposal)
+            try publisher.publish(preview, approvedKey: proposal.approvalKey)
+        }
+        if let onDraft { onDraft(Data(SHA256.hash(data: Data(markdown.utf8)))); return }
         #if BRAIN_SYNC_LAB
         LabPublication.emit(id.rawValue, record.startedAt, "iphone", markdown)
         #endif

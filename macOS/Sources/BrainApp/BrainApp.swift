@@ -667,7 +667,6 @@ private struct BrainSettingsView: View {
     @ObservedObject var inbox: InboxController
     @State private var sharingError: String?
     @State private var connecting = false
-    @State private var managingFolders = false
 
     private var extensionConnected: Bool { meeting.extensionConnectionStatus == "Connected" }
     private var extensionStoreURL: URL? {
@@ -719,7 +718,7 @@ private struct BrainSettingsView: View {
                     Text(grant.file.path(percentEncoded: false)).font(.caption).textSelection(.enabled)
                 }
                 if let sharingError { Text(sharingError).foregroundStyle(.red) }
-                Text("Choose the same Brain folder in iCloud Drive on Mac and iPhone. Brain uses Inbox for new transcripts and BrainFolders.json for sorting folders. Audio and previous files stay in place. Change Folder switches back to local settings.")
+                Text("Choose the same Brain folder in iCloud Drive on Mac and iPhone. Brain saves each transcript in Inbox. Previous files stay in place. Change Folder switches back to local settings.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !notesFolder.previousFolderURLs.isEmpty {
                     Text("Previous notes and recordings are still on this Mac. Copying previous notes keeps the originals and skips existing filenames.")
@@ -731,18 +730,6 @@ private struct BrainSettingsView: View {
                 }
                 if let status = notesFolder.previousNotesStatus { Text(status).font(.caption).foregroundStyle(.secondary) }
                 if let error = notesFolder.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
-            }
-            Section("Destination folders") {
-                if inbox.destinations.isEmpty { Text("Choose folders for sorting your Inbox.").foregroundStyle(.secondary) }
-                ForEach(inbox.destinations) { destination in
-                    HStack {
-                        Text(destination.name)
-                        Spacer()
-                        if destination.url == nil { Text("Reconnect needed").foregroundStyle(.secondary) }
-                    }
-                    .help(destination.url?.path(percentEncoded: false) ?? "Reconnect this folder")
-                }
-                Button("Manage Folders…") { managingFolders = true }.disabled(inbox.isMoving)
             }
             TranscriptionModelSection(busy: meeting.hasPendingWork)
             Section("Google Meet") {
@@ -802,7 +789,6 @@ private struct BrainSettingsView: View {
             }
         }
         .formStyle(.grouped).padding(8)
-        .sheet(isPresented: $managingFolders) { InboxFoldersView(inbox: inbox) }
         .task { launchAtLogin.refresh(); await meeting.checkMeetConnection() }
     }
 

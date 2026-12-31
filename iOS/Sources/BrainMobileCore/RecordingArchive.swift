@@ -16,6 +16,7 @@ public struct RecordingManifest: Codable, Equatable, Identifiable, Sendable {
     public var state: RecordingProcessingState
     public var kind: RecordingKind
     public var transcript: String?
+    public var liveDigest: Data?
     public var exported: Bool
     public var exportedToInbox: Bool?
     public var transferred: Bool

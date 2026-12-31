@@ -376,6 +376,7 @@ public final class MeetingWorkflowController: ObservableObject {
             try saveMeetContext()
             let started = try await capture.start(offset: 0, automatic: isAutomaticMeeting)
             activeChannels = started.channels
+            checkpoint(newRecord, package: packageURL, offset: 0)
             warnings = started.warnings
             if nativeApplication != nil { warnings.append("System audio can include other Mac applications. Automatic recording follows local call detection.") }
             if automaticMeeting { warnings.append("System audio can include other Mac applications. Only joined Meet proof controls when capture runs.") }
@@ -840,6 +841,26 @@ public final class MeetingWorkflowController: ObservableObject {
         }
         processingTail = task
         return task
+    }
+
+    private func checkpoint(_ base: MeetingRecord, package: URL, offset: TimeInterval) {
+        guard capture is LocalMeetingCaptureService else { return }
+        let file = TranscriptNoteFile(packageURL: package, searchFolders: connectedTranscriptFolders,
+                                      requiresUserDocumentLocation: requiresSelectedTranscriptsFolder)
+        let name = URL(fileURLWithPath: Self.meetingNotePath(for: base)).lastPathComponent
+        let folder = notesFolder
+        let storage = store
+        LivePreview.shared.checkpoint { parts in
+            var draft = base
+            draft.transcript += parts.map {
+                TranscriptSegment(channel: $0.system ? .systemAudio : .microphone,
+                                  startTime: offset + $0.start, endTime: offset + $0.end, text: $0.text)
+            }
+            try storage.save(draft, packageURL: package)
+            if let folder {
+                try file.update(record: draft, folder: folder, filename: name, checkpoint: true)
+            }
+        }
     }
 
     private func finishCapture(_ record: inout MeetingRecord) async throws {
@@ -1692,6 +1713,7 @@ extension MeetingWorkflowController {
         do {
             let offset = max(0, Date().timeIntervalSince(record.startedAt))
             let started = try await capture.start(offset: offset, automatic: true)
+            checkpoint(record, package: packageURL, offset: offset)
             closeMeetGap(at: Date())
             // Names are visible context hints, never speaker assignments.
             let participantHints = Array(Set((meetContext?.participants ?? []) + snapshot.participants)).sorted()

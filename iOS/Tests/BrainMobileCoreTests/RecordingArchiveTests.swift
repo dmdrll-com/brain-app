@@ -179,3 +179,33 @@ func explicitShoppingCommands() {
     #expect(texts.contains { $0.contains("Original") })
     #expect(texts.contains { $0.contains("New result") && $0.lowercased().contains("brain://recording/" + record.id.uuidString.lowercased()) })
 }
+
+@Test("A live dictation replaces only its own draft and survives a restart")
+func singleLiveFile() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let inbox = root.appendingPathComponent("Inbox")
+    let archive = RecordingArchive(root: root.appendingPathComponent("Private"))
+    var note = RecordingManifest()
+    note.state = .complete
+    note.transcript = "First partial"
+    note.liveDigest = try RecordingExportWriter.checkpoint(note, toInbox: inbox)
+    try archive.save(note)
+    note = try archive.load(note.id)
+    note.duration = 600
+    note.transcript = "First complete. Second partial."
+    note.liveDigest = try RecordingExportWriter.checkpoint(note, toInbox: inbox)
+    note.transcript = "First complete. Second complete."
+    try RecordingExportWriter.exportTranscript(note, toInbox: inbox)
+    try RecordingExportWriter.exportTranscript(note, toInbox: inbox)
+    let urls = try FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)
+    #expect(urls.count == 1)
+    let file = try #require(urls.first)
+    let text = try String(contentsOf: file, encoding: .utf8)
+    #expect(text.contains("Second complete."))
+    #expect(!text.contains("partial"))
+    #expect(!FileManager.default.fileExists(atPath: archive.audio(for: note.id).path))
+    try "Owner edit".write(to: file, atomically: true, encoding: .utf8)
+    #expect(throws: (any Error).self) { try RecordingExportWriter.exportTranscript(note, toInbox: inbox) }
+    #expect(try String(contentsOf: file, encoding: .utf8) == "Owner edit")
+}

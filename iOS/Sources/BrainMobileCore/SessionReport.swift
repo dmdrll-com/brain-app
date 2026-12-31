@@ -28,7 +28,7 @@ public struct SessionReport: Codable, Identifiable, Sendable, Equatable {
     }
 
     public var summary: String {
-        var lines = [Self.duration(elapsed) + (allDay ? " · All Day" : ""),
+        var lines = [Self.duration(elapsed),
                      "Audio " + Self.duration(Int(audio)), "ASR " + Self.duration(Int(decoded)),
                      "Restarts \(restarts)", reason]
         if let start = initialCharge, let end = lastCharge {

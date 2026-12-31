@@ -10,9 +10,6 @@ struct BrainWatchApp: App {
     var body: some Scene {
         WindowGroup {
             NavigationStack { LiveNoteView(note: note) }
-                .onOpenURL { url in
-                    if url.scheme == "brain", url.host == "capture" { note.handleCaptureLaunch() }
-                }
         }
         .onChange(of: phase, initial: true) { _, phase in
             note.sceneChanged(phase)

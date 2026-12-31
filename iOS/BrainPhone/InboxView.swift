@@ -6,18 +6,16 @@ import UniformTypeIdentifiers
 struct InboxView: View {
     let items: [InboxItem]
     let issues: [String]
-    let destinations: [InboxDestination]
     let refresh: () async -> Void
     let preview: (InboxItem) async throws -> String?
     let nativePreviewAccess: () throws -> InboxPreviewAccess
-    let move: (InboxItem, InboxDestination) async throws -> Void
 
     var body: some View {
         List {
             ForEach(items, id: \.url) { item in
                 NavigationLink {
-                    InboxItemView(item: item, destinations: destinations, preview: preview,
-                                  nativePreviewAccess: nativePreviewAccess, move: move)
+                    InboxItemView(item: item, preview: preview,
+                                  nativePreviewAccess: nativePreviewAccess)
                 } label: {
                     Label(item.name, systemImage: "doc")
                 }
@@ -42,18 +40,13 @@ struct InboxView: View {
 
 private struct InboxItemView: View {
     let item: InboxItem
-    let destinations: [InboxDestination]
     let preview: (InboxItem) async throws -> String?
     let nativePreviewAccess: () throws -> InboxPreviewAccess
-    let move: (InboxItem, InboxDestination) async throws -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var isLoading = true
-    @State private var isMoving = false
     @State private var text: String?
     @State private var nativePreview: URL?
     @State private var nativeAccess: InboxPreviewAccess?
-    @State private var destination: InboxDestination?
     @State private var issue: String?
 
     var body: some View {
@@ -81,40 +74,6 @@ private struct InboxItemView: View {
         .quickLookPreview($nativePreview)
         .onChange(of: nativePreview) { _, url in
             if url == nil { nativeAccess = nil }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if destinations.isEmpty {
-                Text("Add a destination folder in Settings.")
-                    .font(.footnote).padding()
-            } else {
-                Menu {
-                    ForEach(destinations) { folder in
-                        Button(folder.name) { destination = folder }
-                    }
-                } label: {
-                    Label("Choose Destination", systemImage: "folder")
-                        .frame(maxWidth: .infinity)
-                }
-                .disabled(isMoving)
-                .padding()
-                .background(.bar)
-            }
-        }
-        .confirmationDialog("Move File?", isPresented: Binding(
-            get: { destination != nil }, set: { if !$0 { destination = nil } }
-        ), presenting: destination) { folder in
-            Button("Move to \(folder.name)") {
-                isMoving = true
-                Task {
-                    defer { isMoving = false }
-                    do {
-                        try await move(item, folder)
-                        dismiss()
-                    } catch {
-                        issue = error.localizedDescription
-                    }
-                }
-            }
         }
         .alert("Inbox", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
             Button("OK") { issue = nil }

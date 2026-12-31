@@ -33,7 +33,7 @@ private final class LiveInput: @unchecked Sendable {
         return try TinyRecognizer(url: url, threads: 1)
     }
 
-    @concurrent func recognize(model: sending TinyRecognizer, rate: Double, language: String, allDay: Bool,
+    @concurrent func recognize(model: sending TinyRecognizer, rate: Double, language: String,
                                update: @MainActor @Sendable (String, Bool, Date, Date) throws -> Void) async throws -> (String, Date?, Date?) {
         guard rate.isFinite, rate > 0,
               let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
@@ -59,7 +59,7 @@ private final class LiveInput: @unchecked Sendable {
             guard status != .error else { throw TinyError.decode }
             if output.frameLength == 0 { continue }
             let samples = UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength))
-            let block = allDay ? gate.process(samples) : (pcm: Array(samples), close: false)
+            let block = gate.process(samples)
             guard !block.pcm.isEmpty else { continue }
             if stream == nil {
                 stream = try TinyRecognizer.Stream(owner: model, language: language)
@@ -125,7 +125,6 @@ private final class LiveInput: @unchecked Sendable {
     private var ended: Int?
     private var failed = false
     private var grantedSession = false
-    private var allDay = false
     private var initialCharge: Int?
     private var lastCharge: Int?
     private var nextBatteryRead = ContinuousClock.now
@@ -145,10 +144,8 @@ private final class LiveInput: @unchecked Sendable {
     private func saveReport(_ reason: String) {
         let elapsed = ended ?? Int(began.duration(to: .now).components.seconds)
         report = "Audio \(meter.time) · Elapsed \(elapsed)s\nRestarts \(restarts)\n\(reason)"
-        if allDay {
-            let seconds = (input?.decoded.load(ordering: .relaxed) ?? 0) / 16000
-            report += "\nAll Day · ASR \(seconds)s"
-        }
+        let seconds = (input?.decoded.load(ordering: .relaxed) ?? 0) / 16000
+        report += "\nASR \(seconds)s"
         if ended != nil || ContinuousClock.now >= nextBatteryRead {
             sampleBattery()
             nextBatteryRead = .now + .seconds(60)
@@ -162,7 +159,7 @@ private final class LiveInput: @unchecked Sendable {
         }
         let item = SessionReport(id:id, started:created, elapsed:elapsed, audio:meter.seconds,
             decoded:Double(input?.decoded.load(ordering:.relaxed) ?? 0) / 16000, restarts:restarts,
-            initialCharge:initialCharge, lastCharge:lastCharge, allDay:allDay, reason:reason)
+            initialCharge:initialCharge, lastCharge:lastCharge, allDay:true, reason:reason)
         UserDefaults.standard.set(report, forKey: "capture.report")
         if let bytes = try? JSONEncoder().encode(item) {
             UserDefaults.standard.set(bytes,forKey:reportCheckpoint)
@@ -312,7 +309,7 @@ private final class LiveInput: @unchecked Sendable {
             phraseStart = nil
             phraseEnd = nil
             index += 1
-            if allDay && !final && !WCSession.default.isReachable && pending > 0 {
+            if !final && !WCSession.default.isReachable && pending > 0 {
                 pending += 1
             } else {
                 flush()
@@ -381,7 +378,6 @@ private final class LiveInput: @unchecked Sendable {
 
     func start(_ language: String) async {
         guard !active, !finishing, ready else { return }
-        allDay = UserDefaults.standard.bool(forKey: "watch.allDay")
         stoppedReason = nil
         meter = CaptureMeter()
         restarts = 0
@@ -434,8 +430,8 @@ private final class LiveInput: @unchecked Sendable {
             mark("Loading TinyASR")
             let model = try await LiveInput.loadModel()
             mark("Listening")
-            message = allDay ? "All Day · Listening…" : "Listening…"
-            let result = try await input.recognize(model: model, rate: format.sampleRate, language: language, allDay: allDay) { value, seal, start, end in
+            message = "Listening…"
+            let result = try await input.recognize(model: model, rate: format.sampleRate, language: language) { value, seal, start, end in
                 self.phraseStart = start
                 self.phraseEnd = end
                 if ContinuousClock.now >= self.nextSample { self.mark("Recognizing") }
@@ -481,7 +477,6 @@ private final class LiveInput: @unchecked Sendable {
 
 struct LiveNoteView: View {
     @ObservedObject var note: LiveNote
-    @AppStorage("watch.allDay") private var allDay = false
     @AppStorage("watch.live.language") private var language = "ru"
     @State private var inbox = false
 
@@ -503,7 +498,6 @@ struct LiveNoteView: View {
                 HStack(spacing: 4) {
                     Image(systemName: note.meter.receiving ? "mic.fill" : "mic.slash")
                         .accessibilityLabel(note.meter.receiving ? "Receiving audio" : "Waiting for audio")
-                    if allDay { Image(systemName: "leaf.fill").accessibilityLabel("All Day Mode") }
                     Text(note.meter.time).monospacedDigit()
                 }.font(.caption2).offset(y: -11).allowsHitTesting(false)
             }
@@ -519,25 +513,22 @@ struct LiveNoteView: View {
             if note.active {
                 Text(note.text.isEmpty ? note.message : String(note.text.suffix(38)))
                     .font(.caption2).lineLimit(2).multilineTextAlignment(.center)
-                    .padding(.horizontal, 12).allowsHitTesting(false)
-            } else {
-                Button { languages = true } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "gearshape")
-                        if allDay { Image(systemName: "leaf.fill") }
-                        if note.pending > 0 { Text("↑ \(note.pending)") }
-                        else if !note.message.isEmpty { Text(note.message).lineLimit(1) }
-                    }.font(.caption2).frame(minWidth: 44, minHeight: 32)
-                }.buttonStyle(.plain).accessibilityLabel("Language and delivery")
+                    .padding(.horizontal, 38).allowsHitTesting(false)
             }
+        }
+        .overlay(alignment: .bottomLeading) {
+            Button { languages = true } label: {
+                Image(systemName: "gearshape").frame(width: 40, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
+            .disabled(note.active || note.finishing)
         }
         .sheet(isPresented: $languages) {
             NavigationStack {
                 List {
-                    Toggle("All Day Mode", isOn: $allDay)
-                        .disabled(note.active || note.finishing)
-                    if allDay {
-                        Text("Tap B to start or stop. The mic stays on. TinyASR skips quiet periods. Text syncs when iPhone reconnects.").font(.caption2)
+                    if note.pending > 0 {
+                        LabeledContent("Text parts waiting for iPhone", value: note.pending.formatted())
                     }
                     Picker("Language", selection: $language) {
                         Text("Русский").tag("ru")
@@ -564,7 +555,7 @@ struct LiveNoteView: View {
                     }
                     if !note.message.isEmpty { Text(note.message) }
                     if !note.interrupted.isEmpty { Text(note.interrupted).font(.caption2) }
-                    if note.pending > 0 { Button("Pending: \(note.pending) · Retry") { note.flush() } }
+                    if note.pending > 0 { Button("Retry delivery") { note.flush() } }
                 }
             }
         }

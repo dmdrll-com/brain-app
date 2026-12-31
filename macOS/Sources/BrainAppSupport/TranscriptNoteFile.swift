@@ -1,5 +1,6 @@
 import BrainCore
 import Foundation
+import CryptoKit
 
 /// One user-facing Markdown file per recording. Its durable reference remains
 /// with the private audio package when the chosen folder changes or Brain quits.
@@ -126,18 +127,33 @@ struct TranscriptNoteFile {
     }
 
     @discardableResult
-    func update(record: MeetingRecord, folder: URL, filename: String) throws -> URL {
+    func update(record: MeetingRecord, folder: URL, filename: String, checkpoint: Bool = false) throws -> URL {
         try withFile(record: record, folder: folder, filename: filename, documentWrite: true) { file in
+            let digestFile = packageURL.appendingPathComponent("live.sha256")
+            let hasDraft = FileManager.default.fileExists(atPath: digestFile.path)
             if FileManager.default.fileExists(atPath: file.path) {
+                if hasDraft {
+                    let expected = try Data(contentsOf: digestFile)
+                    guard Data(SHA256.hash(data: try Data(contentsOf: file))) == expected else {
+                        throw CocoaError(.fileWriteFileExists)
+                    }
+                } else if checkpoint && !FileManager.default.fileExists(atPath: referenceURL.path) {
+                    throw CocoaError(.fileWriteFileExists)
+                }
                 guard owns(try String(contentsOf: file, encoding: .utf8), id: record.id) else {
                     throw CocoaError(.fileWriteFileExists)
                 }
             }
             let markdown = BrainDraftRenderer.render(record)
             try markdown.write(to: file, atomically: true, encoding: .utf8)
+            if checkpoint {
+                try Data(SHA256.hash(data: Data(markdown.utf8))).write(to: digestFile, options: .atomic)
+            } else if hasDraft {
+                try FileManager.default.removeItem(at: digestFile)
+            }
             try remember(file)
             #if BRAIN_SYNC_LAB
-            LabPublication.emit(record.id.rawValue, record.startedAt, "mac", markdown)
+            if !checkpoint { LabPublication.emit(record.id.rawValue, record.startedAt, "mac", markdown) }
             #endif
             return file
         }

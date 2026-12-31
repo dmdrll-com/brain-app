@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import BrainAppSupport
 
-@Test @MainActor func inboxRefreshAndReopenKeepNewNotesUntilManualFiling() async throws {
+@Test @MainActor func inboxRefreshAndReopenKeepEveryNoteInPlace() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let inbox = root.appendingPathComponent("Inbox")
     let filed = root.appendingPathComponent("Filed")
@@ -30,11 +30,14 @@ import Testing
     await reopened.refresh()
     #expect(reopened.items.count == 1)
     #expect(defaults.object(forKey: "BrainInboxSeenItems") == nil)
-    let item = try #require(reopened.items.first)
-    let destination = InboxDestination(id: UUID(), name: "Filed", url: filed)
-    let result = await reopened.move(item, to: destination)
-    let moved = try #require(result)
-    #expect(try Data(contentsOf: moved) == content)
-    #expect(reopened.items.isEmpty)
-    #expect(!FileManager.default.fileExists(atPath: note.path))
+    let second = inbox.appendingPathComponent("second.md")
+    try Data("Second note".utf8).write(to: second)
+    await reopened.refresh()
+    let relaunched = open()
+    await relaunched.refresh()
+    #expect(Set(relaunched.items.map { $0.name }) == ["sample.md", "second.md"])
+    #expect(try Data(contentsOf: note) == content)
+    #expect(try Data(contentsOf: second) == Data("Second note".utf8))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: filed.path).isEmpty)
+    #expect(defaults.object(forKey: "BrainInboxSeenItems") == nil)
 }

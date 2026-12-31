@@ -40,13 +40,13 @@ struct BrainWidgetView: View {
                 Image(systemName: "b.circle.fill")
                     .font(.title2)
             } else {
-                Label("Record", systemImage: "b.circle.fill")
+                Label("Brain", systemImage: "b.circle.fill")
                     .font(.headline)
             }
         }
-        .widgetURL(URL(string: "brain://capture"))
+        .widgetURL(URL(string: "brain://open"))
         .containerBackground(.fill.tertiary, for: .widget)
-        .accessibilityLabel(listening ? "View dictation" : "Start dictation")
+        .accessibilityLabel(listening ? "View dictation" : "Open Brain")
     }
 }
 
@@ -58,7 +58,7 @@ struct BrainQuickCaptureWidget: Widget {
             BrainWidgetView(listening: entry.listening)
         }
         .configurationDisplayName("Brain")
-        .description("Start or view dictation without showing note content.")
+        .description("Open Brain without showing note content.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }
 }

@@ -143,10 +143,10 @@ public final class PreviewFeed: Sendable {
     }
 
     func run(url: URL, system: Bool = false, update: @Sendable (String) async -> Void) async -> LiveResult {
-        await runTimed(url: url, system: system) { line, _ in await update(line) }
+        await runTimed(url: url, system: system) { line, _, _ in if !line.isEmpty { await update(line) } }
     }
 
-    func runTimed(url: URL, system: Bool, update: @Sendable (String, ContinuousClock.Instant?) async -> Void) async -> LiveResult {
+    func runTimed(url: URL, system: Bool, update: @Sendable (String, ContinuousClock.Instant?, [LiveSegment]) async -> Void) async -> LiveResult {
         var result = LiveResult()
         var decoder: PreviewDecoder?
         var time = 0.0
@@ -172,10 +172,16 @@ public final class PreviewFeed: Sendable {
                     decoder = try PreviewDecoder(url: url, rate: block.rate)
                 }
                 time += Double(block.samples.count) / block.rate
-                if let line = try decoder?.consume(block.samples) { await update(line, block.signalTime) }
+                let line = try decoder?.consume(block.samples)
                 if let decoder, let final = decoder.completed {
                     commit(decoder, final)
                     decoder.resetSegment()
+                    await update(line ?? "", block.signalTime, result.segments)
+                } else if let line, let decoder {
+                    // Replace the unstable tail, never append successive hypotheses.
+                    let draft = LiveSegment(system: system, start: origin + decoder.skipped,
+                                            end: time, text: decoder.previous)
+                    await update(line, block.signalTime, result.segments + [draft])
                 }
             }
             if let decoder { commit(decoder, try decoder.finish()) }
@@ -297,6 +303,7 @@ public enum LiveCaption: Sendable, Equatable {
         let began = ContinuousClock.now
         var last: (String, ContinuousClock.Instant, ContinuousClock.Instant)?
         var failed = false
+        var snapshot: [LiveSegment] = []
     }
     private var channels: [Bool:Channel] = [:]
 
@@ -359,16 +366,19 @@ public enum LiveCaption: Sendable, Equatable {
         let token = generation
         channels[system] = Channel(feed:feed)
         sources.append((feed, Task.detached(priority: .userInitiated) { [weak self] in
-            let result = await feed.runTimed(url: url, system: system) { [weak self] value, signalTime in
-                await self?.publish(value, signalTime: signalTime, system:system, token:token)
+            let result = await feed.runTimed(url: url, system: system) { [weak self] value, signalTime, snapshot in
+                await self?.publish(value, snapshot: snapshot, signalTime: signalTime, system:system, token:token)
             }
             if result.incomplete { await self?.markFailure(system:system, token:token) }
             return result
         }))
     }
 
-    private func publish(_ value:String, signalTime: ContinuousClock.Instant?, system:Bool, token:UUID) {
+    private func publish(_ value:String, snapshot: [LiveSegment], signalTime: ContinuousClock.Instant?, system:Bool, token:UUID) {
         guard generation == token else { return }
+        channels[system]?.snapshot = snapshot
+        revision &+= 1
+        guard !value.isEmpty else { return }
         let now = ContinuousClock.now
         channels[system]?.last = (value, now, signalTime ?? now)
         text = value
@@ -380,7 +390,36 @@ public enum LiveCaption: Sendable, Equatable {
         objectWillChange.send()
     }
 
+    private var revision = 0
+    private var writer: Task<Void, Never>?
+
+    /// At most one write in flight. The final export waits for it before replacing the draft.
+    public func checkpoint(every interval: Duration = .seconds(2),
+                           save: @escaping @Sendable ([LiveSegment]) async throws -> Void) {
+        guard writer == nil, !channels.isEmpty else { return }
+        writer = Task { [weak self] in
+            var saved = -1
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: interval) } catch { return }
+                guard let self else { return }
+                let next = self.revision
+                guard next != saved else { continue }
+                let snapshot = self.channels.values.flatMap(\.snapshot)
+                guard !snapshot.isEmpty else { continue }
+                do {
+                    try await save(LiveSegment.merged(snapshot))
+                    saved = next
+                } catch {
+                    // Retry the newest snapshot on the next tick, even during silence.
+                }
+            }
+        }
+    }
+
     public func stop() async -> LiveResult {
+        let writing = writer
+        writer = nil
+        writing?.cancel()
         generation = UUID()
         engine?.stop()
         engine?.inputNode.removeTap(onBus: 0)
@@ -392,6 +431,7 @@ public enum LiveCaption: Sendable, Equatable {
         text = ""
         for (feed, _) in pending { feed.finish() }
         var result = LiveResult()
+        await writing?.value
         for (_, task) in pending {
             let output = await task.value
             result.segments += output.segments

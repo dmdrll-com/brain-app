@@ -302,3 +302,25 @@ func nextCallAfterSilence(service: String) async throws {
     let files = try FileManager.default.subpathsOfDirectory(atPath: root.path)
     #expect(!files.contains { ["caf", "wav", "m4a", "aiff", "pcm"].contains(URL(fileURLWithPath: $0).pathExtension) })
 }
+
+@Test("Streaming Mac notes retain one URL across title changes and protect edits")
+func liveNoteUpdates() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = root.appendingPathComponent("Inbox")
+    let store = MeetingPackageStore(rootURL: root.appendingPathComponent("Private"))
+    var note = MeetingRecord(title: "Meeting", startedAt: .now)
+    let package = try store.create(note)
+    let writer = TranscriptNoteFile(packageURL: package)
+    note.transcript = [TranscriptSegment(channel: .microphone, startTime: 0, endTime: 2, text: "Green bicycle")]
+    let url = try writer.update(record: note, folder: folder, filename: "first.md", checkpoint: true)
+    note.transcript.append(TranscriptSegment(channel: .systemAudio, startTime: 3, endTime: 4, text: "Orange umbrella"))
+    let next = try writer.update(record: note, folder: folder, filename: "later.md", checkpoint: true)
+    #expect(url.lastPathComponent == next.lastPathComponent)
+    let data = try String(contentsOf: next, encoding: .utf8)
+    #expect(data.contains("Orange umbrella") && data.contains("Green bicycle"))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
+    try (data + "Owner edit").write(to: next, atomically: true, encoding: .utf8)
+    #expect(throws: (any Error).self) { try writer.update(record: note, folder: folder, filename: "later.md") }
+    #expect(try String(contentsOf: next, encoding: .utf8).hasSuffix("Owner edit"))
+}
