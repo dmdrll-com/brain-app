@@ -311,6 +311,10 @@ final class MobileRecordingController: NSObject, ObservableObject {
                         record.exportedToInbox = true
                     }
                     record.exported = true; try archive.save(record)
+                    if let text = record.transcript {
+                        let id = record.id, started = record.startedAt
+                        Task { await DriveTranscriptCopies.shared.enqueue(id: id, started: started, source: "iPhone", text: text) }
+                    }
                 }
                 if !isRecording {
                     status = "Transcript saved"

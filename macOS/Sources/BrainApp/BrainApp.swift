@@ -70,6 +70,10 @@ struct BrainApp: App {
             requiresSelectedMeetBridge: BrainDistribution.requiresChromeFolderGrant,
             automationDefaults: preferences
         )
+        if isolatedRoot == nil {
+            workflow.driveCopies = .shared
+            Task { await DriveTranscriptCopies.shared.retry() }
+        }
         let connection = MeetLocalConnectionController(workflow: workflow,
             extensionID: "ahgkfkegjhimigcjlcnpfobjdcigacap",
             namespace: Bundle.main.bundleIdentifier ?? "com.deemidroll.brain",
@@ -739,6 +743,7 @@ private struct BrainSettingsView: View {
                 if let status = notesFolder.previousNotesStatus { Text(status).font(.caption).foregroundStyle(.secondary) }
                 if let error = notesFolder.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
             }
+            if meeting.driveCopies != nil { DriveExportSection() }
             TranscriptionModelSection(busy: meeting.hasPendingWork)
             Section("Chrome extension") {
                 HStack {

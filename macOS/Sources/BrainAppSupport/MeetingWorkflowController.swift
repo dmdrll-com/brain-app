@@ -170,6 +170,7 @@ public final class MeetingWorkflowController: ObservableObject {
     private let requiresReviewBeforePublishing: Bool
     private let store: MeetingPackageStore
     private var vaultRoot: URL?
+    public var driveCopies: DriveTranscriptCopies?
     public var connectedTranscriptFolders: [URL] = []
     private var notesFolder: URL?
     private let requiresSelectedTranscriptsFolder: Bool
@@ -950,6 +951,12 @@ public final class MeetingWorkflowController: ObservableObject {
         } else if usesManagedMeetBridge || destinationNotesFolder != nil { preview = nil }
         else { throw MeetingWorkflowError.vaultNotConfigured }
 
+        if let driveCopies, noteFile != nil, !record.transcript.isEmpty {
+            let text = Self.reviewTranscript(record)
+            let id = record.id.rawValue
+            let started = record.startedAt
+            Task { await driveCopies.enqueue(id: id, started: started, source: "Mac", text: text) }
+        }
         rememberDraft(record)
         productMetrics.record(
             .stepCompleted,

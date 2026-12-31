@@ -8,13 +8,14 @@ struct InboxView: View {
     let issues: [String]
     let refresh: () async -> Void
     let preview: (InboxItem) async throws -> String?
+    let fullText: (InboxItem) async throws -> String?
     let nativePreviewAccess: () throws -> InboxPreviewAccess
 
     var body: some View {
         List {
             ForEach(items, id: \.url) { item in
                 NavigationLink {
-                    InboxItemView(item: item, preview: preview,
+                    InboxItemView(item: item, preview: preview, fullText: fullText,
                                   nativePreviewAccess: nativePreviewAccess)
                 } label: {
                     Label(item.name, systemImage: "doc")
@@ -41,6 +42,7 @@ struct InboxView: View {
 private struct InboxItemView: View {
     let item: InboxItem
     let preview: (InboxItem) async throws -> String?
+    let fullText: (InboxItem) async throws -> String?
     let nativePreviewAccess: () throws -> InboxPreviewAccess
 
     @State private var isLoading = true
@@ -82,6 +84,9 @@ private struct InboxItemView: View {
         }
         .toolbar {
             if text != nil {
+                ExportTranscriptButton(name: item.url.deletingPathExtension().lastPathComponent) {
+                    try await fullText(item)
+                }
                 Button("Open Full File") { openNativePreview() }
             }
         }

@@ -118,6 +118,7 @@ struct InboxView: View {
                                         NSPasteboard.general.setString(preview, forType: .string)
                                         copyStatus = "Copied full text"
                                     }
+                                    ExportTranscriptButton(text: preview, name: item.url.deletingPathExtension().lastPathComponent)
                                     ShareLink(item: preview) { Text("Share…") }
                                 }
                                 Button("Delete", role: .destructive) {

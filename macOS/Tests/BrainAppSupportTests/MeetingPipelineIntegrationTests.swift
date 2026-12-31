@@ -1,6 +1,6 @@
 @testable import BrainAppSupport
 @preconcurrency import AVFoundation
-import BrainCore
+@testable import BrainCore
 import Foundation
 import Testing
 
@@ -245,6 +245,13 @@ func textOnlyMeeting() async throws {
     try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
     let controller = MeetingWorkflowController(applicationSupportRoot: root, transcriptsFolderURL: inbox,
         useDefaultVaultRoot: false, capture: TextOnlyCapture(), monitorMeet: false)
+    let drive = root.appending(path: "Drive")
+    try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+    let suite = UUID().uuidString
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let copies = DriveTranscriptCopies(root: root.appending(path: "Queue"), suite: suite)
+    try await copies.select(drive)
+    controller.driveCopies = copies
     for n in 1...2 {
         await controller.start(title: "Test \(n)")
         #expect(controller.canStop)
@@ -252,6 +259,16 @@ func textOnlyMeeting() async throws {
         #expect(!controller.canRetranscribe)
         let notes = try FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "md" }
+        for _ in 0..<100 {
+            if try FileManager.default.contentsOfDirectory(atPath: drive.path).count == n { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let exports = try FileManager.default.contentsOfDirectory(at: drive, includingPropertiesForKeys: nil)
+        #expect(exports.count == n)
+        for file in exports {
+            #expect(file.pathExtension == "txt")
+            #expect(try String(contentsOf: file, encoding: .utf8).contains("Friday"))
+        }
         #expect(notes.count == n)
         for note in notes { #expect(try String(contentsOf: note, encoding: .utf8).contains("Friday")) }
         controller.reset()

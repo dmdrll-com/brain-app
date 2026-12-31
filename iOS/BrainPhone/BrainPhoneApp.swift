@@ -24,6 +24,7 @@ struct BrainPhoneApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                Task { await DriveTranscriptCopies.shared.retry() }
                 controller.resumeWatchRecordings()
                 MobileRecordingController.shared.resumePending()
                 MobileRecordingController.shared.consumeShortcut()
@@ -133,6 +134,7 @@ private struct PhoneRootView: View {
         NavigationStack {
             InboxView(items: inbox.items, issues: inbox.issues,
                       refresh: inbox.refresh, preview: inbox.preview,
+                      fullText: { try await inbox.readInboxNote($0) },
                       nativePreviewAccess: inbox.nativePreviewAccess)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -222,6 +224,7 @@ private struct RecordingSettingsView: View {
                     Text("Choose any folder in Files. Brain saves Markdown there. New dictations save text only.")
                         .font(.footnote)
                 }.id(refreshID)
+                DriveExportSection()
                 TranscriptionModelSection(busy: recording.isRecording || recording.isStarting || recording.hasPendingProcessing)
                 Section("Apple Watch") {
                     NavigationLink("Session History") { WatchSessionHistory() }
@@ -232,6 +235,9 @@ private struct RecordingSettingsView: View {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(record.transcript ?? record.state.rawValue).textSelection(.enabled)
+                                    if let text = record.transcript, !text.isEmpty {
+                                        ExportTranscriptButton(text: text, name: "Brain " + record.id.uuidString.lowercased())
+                                    }
                                     if let seconds = record.delayBeforeTranscription {
                                         Text("Before transcription: \(seconds, specifier: "%.1f") s")
                                     }

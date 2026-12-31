@@ -30,3 +30,17 @@ import BrainMobileCore
     #expect(body.components(separatedBy: "Завтрак").count == 4)
     #expect(body.contains("Text only"))
 }
+
+@Test func onlyCompleteWatchTextGoesToDrive() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let id = UUID(), start = Date()
+    let first = DictationPart(id: id, created: start, index: 0, text: "Первый фрагмент.", final: false)
+    let last = DictationPart(id: id, created: start, index: 1, text: "Второй.", final: true)
+    try first.write(in: folder)
+    #expect(try first.completedText(in: folder) == nil)
+    #expect(try last.completedText(in: folder) == nil)
+    try last.write(in: folder)
+    try last.write(in: folder)
+    #expect(try last.completedText(in: folder) == "Первый фрагмент.\n\nВторой.")
+}

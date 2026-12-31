@@ -1,3 +1,4 @@
+import BrainCore
 import BrainMobileCore
 import Foundation
 import WatchConnectivity
@@ -77,6 +78,9 @@ extension PhoneWatchBridge {
                     let scoped = destination.scope?.startAccessingSecurityScopedResource() ?? false
                     defer { if scoped { destination.scope?.stopAccessingSecurityScopedResource() } }
                     try part.write(in: destination.folder)
+                    if part.final, DriveTranscriptCopies.enabled, let text = try? part.completedText(in: destination.folder) {
+                        Task { await DriveTranscriptCopies.shared.enqueue(id: part.id, started: part.created, source: "Apple Watch", text: text) }
+                    }
                     if let reply { reply.send(Data([1])) }
                     else { WCSession.default.transferUserInfo(["written": part.key]) }
                 } catch { reply?.send(Data()) }
@@ -124,7 +128,9 @@ extension PhoneWatchBridge {
                     if !FileManager.default.fileExists(atPath: file.path) {
                         try content.write(to: file, options: .withoutOverwriting)
                     }
-                    reply.send(try Data(contentsOf: file) == content ? Data([1]) : Data())
+                    guard try Data(contentsOf: file) == content else { reply.send(Data()); return }
+                    Task { await DriveTranscriptCopies.shared.enqueue(id: note.id, started: note.created, source: "Apple Watch", text: note.text) }
+                    reply.send(Data([1]))
                     return
                 }
                 let request = try JSONDecoder().decode(NoteRequest.self, from: messageData)

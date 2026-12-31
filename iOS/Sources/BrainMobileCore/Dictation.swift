@@ -30,6 +30,19 @@ public struct DictationPart: Codable, Sendable, Equatable {
         return "\(stamp.string(from: created)) Watch note \(id.uuidString.lowercased()).md"
     }
 
+    /// Export only the completed session body, without the delivery receipt.
+    public func completedText(in folder: URL) throws -> String? {
+        guard final else { return nil }
+        let url = folder.appendingPathComponent(filename)
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let head = "# Watch note\n"
+        let tail = "\n\n*Telegram TinyASR · Apple Watch · Text only*\n\n<!-- Brain \(id.uuidString) \(index) -->\n"
+        guard text.hasPrefix(head), text.hasSuffix(tail) else { return nil }
+        return String(text.dropFirst(head.count).dropLast(tail.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Store the receipt inside the same atomic write as the prose. Reject gaps,
     /// a moved file or missing metadata instead of silently starting a second note.
     public func write(in folder: URL) throws {

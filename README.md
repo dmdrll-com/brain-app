@@ -56,6 +56,25 @@ The Watch seals text near pauses after 15 seconds or at 30 seconds, and flushes 
 
 On supported iPhones and Apple Watch Ultra, assign **Record in Brain** through **Settings → Action Button → Shortcut**. Running the shortcut during dictation leaves the session running.
 
+## Optional Google Drive copies
+
+In **Settings → Google Drive → Choose Google Drive Folder…**, select a private
+folder synced by Google Drive for desktop on Mac or by a writable Files provider
+on iPhone. Configure each device separately. If Files does not allow selecting
+a Drive folder, use **Export Text…** on a note and save the file to Drive.
+
+Brain keeps the existing Markdown Inbox. For sessions started after setup it
+writes a UTF-8 text copy when the transcript is complete. Watch sessions need
+the final text to reach the paired iPhone. Audio is never included. Pending
+copies retry on launch or with **Retry Pending Copies**. Stopping copies clears
+pending exports and leaves existing Drive files in place.
+
+Your file provider handles upload. Check that the file appears in Google Drive.
+People and apps with access to that folder can read its contents. To use Dot,
+connect the same Drive account to ChatGPT and ask Dot to read the newest Brain
+text file in the folder as data. Saving a file does not start a chat or trigger
+an assistant automatically.
+
 ## License
 
 SPDX-License-Identifier: GPL-3.0-or-later
