@@ -115,6 +115,24 @@ private actor DraftProbe {
     #expect(!LivePreview.isEcho("A different reply", at: speech, microphone: line, at: speech))
 }
 
+@Test func longAlignedEchoPreservesExtraWords() {
+    let words = "please take the train to the city and meet us there"
+    let mic = LiveSegment(system: false, start: 0, end: 4, text: words)
+    let full = LiveSegment(system: true, start: 0.1, end: 5.46, text: words + " please take")
+    #expect(LiveSegment.merged([mic, full]).map(\.text) == [full.text])
+    let longMic = LiveSegment(system: false, start: 0, end: 6.64, text: full.text)
+    let first = LiveSegment(system: true, start: 0.1, end: 4.14, text: words)
+    let last = LiveSegment(system: true, start: 4.62, end: 5.38, text: "please take")
+    #expect(LiveSegment.merged([longMic, first, last]).map(\.text) == [full.text])
+    let numbered = LiveSegment(system: false, start: 0, end: 6.64, text: full.text + " 9")
+    let reply = LiveSegment(system: true, start: 6.46, end: 6.6, text: "ten")
+    #expect(LiveSegment.merged([numbered, first, last, reply]).map(\.text) == [numbered.text, reply.text])
+    let correction = LiveSegment(system: true, start: 0.1, end: 5.46, text: words + " on Tuesday")
+    #expect(LiveSegment.merged([longMic, correction]).count == 2)
+    let repeatLine = LiveSegment(system: true, start: 5, end: 9, text: words)
+    #expect(LiveSegment.merged([mic, repeatLine]).count == 2)
+}
+
 @Test func phraseTimingAndEchoes() {
     let words: [TinyRecognizer.Word] = [
         .init(text: "Green", start: 0.2, end: 0.5),

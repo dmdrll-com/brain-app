@@ -78,6 +78,11 @@ extension LiveSegment {
                             }
                         }
                     }
+                    // Long, nearly simultaneous phrases can end in different
+                    // decoder windows. Require the shorter channel to
+                    // match verbatim, including any split fragments.
+                    let aligned = keys[i].count >= 11 &&
+                        abs(ordered[parts[start]].start - phrase.start) <= 0.15
                     var remaining = keys[i][...]
                     for end in start..<parts.count {
                         let part = parts[end]
@@ -87,6 +92,18 @@ extension LiveSegment {
                               end == start || piece.start - ordered[parts[end - 1]].end <= 0.8,
                               remaining.starts(with: keys[part]) else { break }
                         remaining = remaining.dropFirst(keys[part].count)
+                        let restarted = phrase.system && remaining.count == 2 &&
+                            keys[i].count >= 13 && remaining.elementsEqual(keys[i].prefix(2))
+                        // Never discard the numeric ending or a subsequent correction.
+                        let splitBeforeNumber = !phrase.system && end > start && keys[i].count >= 14 &&
+                            remaining.count == 1 && remaining.first?.allSatisfy(\.isNumber) == true
+                        if aligned, remaining.isEmpty || restarted || splitBeforeNumber,
+                           (0...1.5).contains(phrase.end - piece.end),
+                           piece.end - phrase.start >= 3 {
+                            if phrase.system && remaining.isEmpty { echoes.insert(i) }
+                            else { echoes.formUnion(parts[start...end]) }
+                            break
+                        }
                         if remaining.isEmpty {
                             if abs(piece.end - phrase.end) <= 0.55 {
                                 if phrase.system { echoes.insert(i) }
