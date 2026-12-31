@@ -27,6 +27,8 @@ public enum NativeCallApplication: String, CaseIterable, Codable, Sendable {
 public struct NativeCallAudioSnapshot: Sendable {
     public var input: Set<NativeCallApplication>
     public var output: Set<NativeCallApplication>
+    /// The dedicated meeting process, separate from Zoom Workplace notifications.
+    public var zoomMeetingIO = false
     public var faceTimeProcessPresent: Bool
     /// Shared daemon activity is diagnostic evidence only. It does not identify
     /// a calling application and must never enter `duplex` or `running`.
@@ -70,11 +72,14 @@ public struct NativeCallRecordingPolicy: Sendable {
 
     public private(set) var activeApplication: NativeCallApplication?
     public private(set) var suppressed: Set<NativeCallApplication>
+    private var sawZoomMeetingIO = false
     private var candidate: NativeCallApplication?
     private var candidateSince: Date?
     private var absentSince: [NativeCallApplication: Date] = [:]
 
     public init(suppressed: Set<NativeCallApplication> = []) { self.suppressed = suppressed }
+
+    private static func endGrace(_ app: NativeCallApplication) -> TimeInterval { app == .zoom ? 4 : 8 }
 
     public mutating func ownerStopped() { activeApplication = nil }
 
@@ -91,18 +96,27 @@ public struct NativeCallRecordingPolicy: Sendable {
         var running = audio.running.union(confirmedJoinedCalls).subtracting(confirmedEndedCalls)
         // An unrelated Telegram notification must not prevent an opted-in Zoom or FaceTime start.
         if !enabled.contains(.telegram) && !suppressed.contains(.telegram) { running.remove(.telegram) }
+        if activeApplication == .zoom {
+            // Muting still leaves the meeting output running. Only discount a
+            // lingering one-way host stream after observing dedicated meeting IO.
+            if audio.zoomMeetingIO { sawZoomMeetingIO = true }
+            if sawZoomMeetingIO && !audio.zoomMeetingIO && !active.contains(.zoom) {
+                running.remove(.zoom)
+            }
+        }
         for app in NativeCallApplication.allCases where observationAvailable {
             if confirmedEndedCalls.contains(app) {
                 suppressed.remove(app)
                 absentSince[app] = now.addingTimeInterval(-8)
             } else if running.contains(app) { absentSince[app] = nil }
             else if absentSince[app] == nil { absentSince[app] = now }
-            if !callLifecycleObserved.contains(app), let absent = absentSince[app], now.timeIntervalSince(absent) >= 8 {
+            if !callLifecycleObserved.contains(app), let absent = absentSince[app],
+               now.timeIntervalSince(absent) >= Self.endGrace(app) {
                 suppressed.remove(app)
             }
         }
         if let app = activeApplication {
-            let ended = absentSince[app].map { now.timeIntervalSince($0) >= 8 } ?? false
+            let ended = absentSince[app].map { now.timeIntervalSince($0) >= Self.endGrace(app) } ?? false
             if !observationAvailable || !ready || !enabled.contains(app) || ended {
                 activeApplication = nil
                 candidate = nil
@@ -123,6 +137,7 @@ public struct NativeCallRecordingPolicy: Sendable {
             return nil
         }
         guard let since = candidateSince, now.timeIntervalSince(since) >= 3 else { return nil }
+        sawZoomMeetingIO = app == .zoom && audio.zoomMeetingIO
         activeApplication = app
         suppressed.insert(app)
         candidate = nil

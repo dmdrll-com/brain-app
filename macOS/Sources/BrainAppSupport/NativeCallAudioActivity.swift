@@ -17,6 +17,7 @@ public enum NativeCallAudioActivity {
         }
         var input: Set<NativeCallApplication> = []
         var output: Set<NativeCallApplication> = []
+        var zoomMeetingIO = false
         var telegramDuplex = false
         var faceTimeProcessPresent = false
         var systemInput = false
@@ -37,14 +38,17 @@ public enum NativeCallAudioActivity {
             guard let app = NativeCallApplication(bundleIdentifier: identifier) else { continue }
             let reads = running(process, selector: kAudioProcessPropertyIsRunningInput)
             let plays = running(process, selector: kAudioProcessPropertyIsRunningOutput)
+            if identifier == "us.zoom.ZoomMeeting" && (reads || plays) { zoomMeetingIO = true }
             if reads { input.insert(app) }
             if plays { output.insert(app) }
             if app == .telegram && reads && plays { telegramDuplex = true }
         }
         // Never combine a voice message in one Telegram client with playback in the other.
         if !telegramDuplex && output.contains(.telegram) { input.remove(.telegram) }
-        return NativeCallAudioSnapshot(input: input, output: output, faceTimeProcessPresent: faceTimeProcessPresent,
+        var snapshot = NativeCallAudioSnapshot(input: input, output: output, faceTimeProcessPresent: faceTimeProcessPresent,
             unattributedSystemInput: systemInput, unattributedSystemOutput: systemOutput)
+        snapshot.zoomMeetingIO = zoomMeetingIO
+        return snapshot
     }
 
     private static func property(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {

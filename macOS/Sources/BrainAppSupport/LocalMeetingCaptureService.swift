@@ -131,7 +131,7 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
         guard startedAt != nil else { throw LocalMeetingCaptureError.notRecording }
         defer { startedAt = nil; microphone = false }
         await systemCapture?.stop()
-        if systemCapture?.hasFailed == true { stopWarnings.append("System audio was interrupted.") }
+        if systemCapture?.wasInterrupted == true { stopWarnings.append("System audio was interrupted.") }
         systemCapture = nil
         let result = await LivePreview.shared.stop()
         if result.incomplete { stopWarnings.append("Some speech could not be transcribed.") }
@@ -163,17 +163,51 @@ public final class LocalMeetingCaptureService: MeetingCaptureProviding {
 
 }
 
+/// ScreenCaptureKit sends buffers even during silence. Never use speech,
+/// VAD or transcript activity to infer a broken audio connection.
+struct SystemStreamHealth {
+    private var lastFrame: ContinuousClock.Instant
+    private var attempted = false
+    init(now: ContinuousClock.Instant = .now) { lastFrame = now }
+    mutating func received(at now: ContinuousClock.Instant) {
+        lastFrame = now
+        attempted = false
+    }
+    mutating func needsReconnect(at now: ContinuousClock.Instant) -> Bool {
+        guard !attempted, lastFrame.duration(to: now) >= .seconds(4) else { return false }
+        attempted = true
+        return true
+    }
+}
+
 private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let preview = PreviewFeed()
     private let queue = DispatchQueue(label: "brain.capture.system-audio")
     private var stream: SCStream?
     private let errorLock = NSLock()
     private var stoppedError: Error?
+    private var monitor: Task<Void, Never>?
+    private var health = SystemStreamHealth()
+    private var current: SCStream?
+    private var interrupted = false
+    var wasInterrupted: Bool { errorLock.withLock { interrupted || stoppedError != nil } }
     var hasFailed: Bool { errorLock.withLock { stoppedError != nil } }
 
     static func start() async throws -> SystemAudioCapture {
         let capture = SystemAudioCapture()
-        try await capture.start()
+        do { try await capture.start() }
+        catch {
+            guard CGPreflightScreenCaptureAccess() else { throw error }
+            try await Task.sleep(for: .milliseconds(500))
+            try await capture.start()
+        }
+        capture.monitor = Task { [weak capture] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let capture else { return }
+                await capture.recoverIfStalled()
+            }
+        }
         return capture
     }
 
@@ -196,16 +230,35 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
 
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+        try Task.checkCancellation()
         self.stream = stream
+        errorLock.withLock { current = stream; stoppedError = nil }
         do { try await stream.startCapture() }
         catch {
+            errorLock.withLock { current = nil }
             try? await stream.stopCapture()
             self.stream = nil
             throw error
         }
     }
 
+    // Only the monitor replaces the stream. Stop joins it before draining
+    // the decoder so an old callback cannot enter the next session.
+    private func recoverIfStalled() async {
+        guard errorLock.withLock({ health.needsReconnect(at: .now) }),
+              !Task.isCancelled, CGPreflightScreenCaptureAccess() else { return }
+        errorLock.withLock { current = nil; interrupted = true }
+        try? await stream?.stopCapture()
+        stream = nil
+        guard !Task.isCancelled, CGPreflightScreenCaptureAccess() else { return }
+        do { try await start() }
+        catch { errorLock.withLock { stoppedError = error } }
+    }
+
     func stop() async {
+        monitor?.cancel()
+        await monitor?.value
+        monitor = nil
         do { try await stream?.stopCapture() }
         catch { errorLock.withLock { stoppedError = error } }
         stream = nil
@@ -222,10 +275,15 @@ private final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelega
         buffer.frameLength = AVAudioFrameCount(count)
         guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sampleBuffer, at: 0, frameCount: Int32(count),
                                                            into: buffer.mutableAudioBufferList) == noErr else { return }
+        guard errorLock.withLock({
+            guard current === stream else { return false }
+            health.received(at: .now)
+            return true
+        }) else { return }
         preview.accept(buffer)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        errorLock.withLock { stoppedError = error }
+        errorLock.withLock { if current === stream { stoppedError = error } }
     }
 }

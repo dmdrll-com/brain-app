@@ -56,3 +56,19 @@ func pcmActivityDetection() {
     #expect(timeline.hasActivity(from: 1, to: 2))
     #expect(!timeline.hasActivity(from: 2.1, to: 3))
 }
+
+@Test func streamWatchdogRecoversOnlyOncePerGapAndAcceptsSilentFrames() {
+    let start = ContinuousClock.now
+    var health = SystemStreamHealth(now: start)
+    func reconnect(_ now: ContinuousClock.Instant) -> Bool { health.needsReconnect(at: now) }
+    for second in 1...60 {
+        let now = start.advanced(by: .seconds(second))
+        health.received(at: now)
+        #expect(!reconnect(now))
+    }
+    #expect(!reconnect(start.advanced(by: .seconds(63))))
+    #expect(reconnect(start.advanced(by: .seconds(64))))
+    #expect(!reconnect(start.advanced(by: .seconds(75))))
+    health.received(at: start.advanced(by: .seconds(76)))
+    #expect(reconnect(start.advanced(by: .seconds(80))))
+}

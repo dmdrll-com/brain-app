@@ -116,3 +116,25 @@ func telegramRequiresOptInAndSustainedCall(bundle: String) throws {
     #expect(poll(20, settings: true) == nil)
     #expect(policy.activeApplication == .zoom)
 }
+
+@Test func zoomStopsAfterMeetingHelperLeavesDespiteWorkplaceSounds() {
+    var policy = NativeCallRecordingPolicy()
+    let start = Date()
+    func observe(_ time: Double, mic: Bool, helper: Bool) -> NativeCallRecordingPolicy.Action? {
+        var snapshot = NativeCallAudioSnapshot(input: mic ? [.zoom] : [], output: [.zoom])
+        snapshot.zoomMeetingIO = helper
+        return policy.update(audio: snapshot, enabled: [.zoom], ready: true,
+                             canStart: true, at: start.addingTimeInterval(time))
+    }
+    #expect(observe(0, mic: true, helper: true) == nil)
+    #expect(observe(3, mic: true, helper: true) == .start(.zoom))
+    #expect(observe(5, mic: false, helper: true) == nil)
+    #expect(observe(60, mic: false, helper: true) == nil)
+    #expect(observe(61, mic: false, helper: false) == nil)
+    #expect(observe(64, mic: false, helper: true) == nil)
+    #expect(observe(70, mic: false, helper: false) == nil)
+    #expect(observe(74, mic: false, helper: false) == .finish)
+    #expect(observe(75, mic: false, helper: false) == nil)
+    #expect(observe(76, mic: true, helper: true) == nil)
+    #expect(observe(79, mic: true, helper: true) == .start(.zoom))
+}

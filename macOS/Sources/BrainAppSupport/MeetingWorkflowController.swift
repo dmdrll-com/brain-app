@@ -1481,7 +1481,8 @@ extension MeetingWorkflowController {
         }
         var faceTime: FaceTimeCallObservation?
         let revision = nativeCallObservationRevision
-        if detectorReady, faceTimeObservationAllowed, let observer = faceTimeCallObservation {
+        if detectorReady, nativeCallApplication == nil || nativeCallApplication == .faceTime,
+           faceTimeObservationAllowed, let observer = faceTimeCallObservation {
             faceTime = await observer { [weak self] in self?.faceTimeObservationAllowed == true }
             guard !isTerminating else { return }
             if revision != nativeCallObservationRevision { faceTime = .init(state: .disabled) }
