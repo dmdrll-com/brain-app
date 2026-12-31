@@ -98,6 +98,7 @@ public final class PreviewFeed: Sendable {
     struct Block: Sendable {
         let samples: [Float]
         let rate: Double
+        let signalTime: ContinuousClock.Instant?
     }
     let pipe = AsyncStream<Block>.makeStream(bufferingPolicy: .bufferingOldest(512))
     private let lock = NSLock()
@@ -128,17 +129,24 @@ public final class PreviewFeed: Sendable {
         }
         #if os(macOS)
         let audible = samples.contains { abs($0) >= 0.001 }
-        lock.withLock {
+        let signalTime = lock.withLock {
             lastInput = .now
             if audible { lastSignal = lastInput }
+            return lastSignal
         }
+        #else
+        let signalTime: ContinuousClock.Instant? = nil
         #endif
-        if case .dropped = pipe.continuation.yield(Block(samples: samples, rate: buffer.format.sampleRate)) {
+        if case .dropped = pipe.continuation.yield(Block(samples: samples, rate: buffer.format.sampleRate, signalTime: signalTime)) {
             markLost()
         }
     }
 
     func run(url: URL, system: Bool = false, update: @Sendable (String) async -> Void) async -> LiveResult {
+        await runTimed(url: url, system: system) { line, _ in await update(line) }
+    }
+
+    func runTimed(url: URL, system: Bool, update: @Sendable (String, ContinuousClock.Instant?) async -> Void) async -> LiveResult {
         var result = LiveResult()
         var decoder: PreviewDecoder?
         var time = 0.0
@@ -164,7 +172,7 @@ public final class PreviewFeed: Sendable {
                     decoder = try PreviewDecoder(url: url, rate: block.rate)
                 }
                 time += Double(block.samples.count) / block.rate
-                if let line = try decoder?.consume(block.samples) { await update(line) }
+                if let line = try decoder?.consume(block.samples) { await update(line, block.signalTime) }
                 if let decoder, let final = decoder.completed {
                     commit(decoder, final)
                     decoder.resetSegment()
@@ -287,7 +295,7 @@ public enum LiveCaption: Sendable, Equatable {
     private struct Channel {
         let feed: PreviewFeed
         let began = ContinuousClock.now
-        var last: (String, ContinuousClock.Instant)?
+        var last: (String, ContinuousClock.Instant, ContinuousClock.Instant)?
         var failed = false
     }
     private var channels: [Bool:Channel] = [:]
@@ -300,16 +308,24 @@ public enum LiveCaption: Sendable, Equatable {
         if signal == .noInput {
             return channel.began.duration(to:now) < .seconds(4) ? .listening : .noInput
         }
-        if let (line, time) = channel.last, time.duration(to:now) < .seconds(10) {
-            if system, let (mic, timestamp) = channels[false]?.last,
-               max(timestamp, time) - min(timestamp, time) <= .milliseconds(500),
-               Self.sameCaption(line, mic) {
+        if let (line, time, signalTime) = channel.last, time.duration(to:now) < .seconds(10) {
+            if system, let (mic, timestamp, micSignal) = channels[false]?.last,
+               timestamp.duration(to: now) < .seconds(10),
+               Self.isEcho(line, at: signalTime, microphone: mic, at: micSignal) {
                 return signal
             }
             return .words(line)
         }
         return signal
     }
+    // A decoder may publish the same words again after a long silent tail.
+    // Compare when speech arrived, independently of when each decoder finished.
+    nonisolated static func isEcho(_ line: String, at signal: ContinuousClock.Instant,
+                                   microphone: String, at micSignal: ContinuousClock.Instant) -> Bool {
+        max(signal, micSignal) - min(signal, micSignal) <= .milliseconds(500)
+            && sameCaption(line, microphone)
+    }
+
     nonisolated static func sameCaption(_ lhs: String, _ rhs: String) -> Bool {
         let key = LiveSegment.normalized(lhs)
         let mic = LiveSegment.normalized(rhs)
@@ -343,17 +359,18 @@ public enum LiveCaption: Sendable, Equatable {
         let token = generation
         channels[system] = Channel(feed:feed)
         sources.append((feed, Task.detached(priority: .userInitiated) { [weak self] in
-            let result = await feed.run(url: url, system: system) { [weak self] value in
-                await self?.publish(value, system:system, token:token)
+            let result = await feed.runTimed(url: url, system: system) { [weak self] value, signalTime in
+                await self?.publish(value, signalTime: signalTime, system:system, token:token)
             }
             if result.incomplete { await self?.markFailure(system:system, token:token) }
             return result
         }))
     }
 
-    private func publish(_ value:String, system:Bool, token:UUID) {
+    private func publish(_ value:String, signalTime: ContinuousClock.Instant?, system:Bool, token:UUID) {
         guard generation == token else { return }
-        channels[system]?.last = (value,.now)
+        let now = ContinuousClock.now
+        channels[system]?.last = (value, now, signalTime ?? now)
         text = value
     }
 

@@ -70,6 +70,14 @@ import Testing
     #expect(preview.caption(system:false) == .unavailable)
 }
 
+@Test func delayedFinalCaptionUsesSpeechTime() {
+    let speech = ContinuousClock.now
+    let line = "The orange umbrella is on the kitchen table."
+    #expect(LivePreview.isEcho(line, at: speech + .milliseconds(120), microphone: line, at: speech))
+    #expect(!LivePreview.isEcho(line, at: speech + .seconds(3), microphone: line, at: speech))
+    #expect(!LivePreview.isEcho("A different reply", at: speech, microphone: line, at: speech))
+}
+
 @Test func phraseTimingAndEchoes() {
     let words: [TinyRecognizer.Word] = [
         .init(text: "Green", start: 0.2, end: 0.5),
