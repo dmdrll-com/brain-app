@@ -5,7 +5,7 @@ final class BrainMobileUITests: XCTestCase {
     func testReTranscribeFixture() throws {
         let app = XCUIApplication()
         app.launch()
-        if app.buttons["Later"].waitForExistence(timeout: 3) { app.buttons["Later"].tap() }
+        XCTAssertTrue(app.buttons["brain.settings"].waitForExistence(timeout: 5))
         app.buttons["brain.settings"].tap()
         let row = app.buttons["brain.recording.11111111-1111-4111-8111-111111111159"]
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
@@ -27,13 +27,9 @@ final class BrainMobileUITests: XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
-        if app.buttons["Sort Now"].waitForExistence(timeout: 8) {
-            app.buttons["Sort Now"].tap()
-            XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 6))
-            sleep(1)
-            capture("BrainInbox")
-            app.buttons["Done"].tap()
-        }
+        openInbox(app)
+        capture("BrainInbox")
+        app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["brain.settings"].waitForExistence(timeout: 5))
         sleep(1)
         capture("BrainRecorder")
@@ -62,17 +58,21 @@ final class BrainMobileUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].exists)
     }
 
-    /// Run on an explicitly selected test device with nonsensitive audio only.
+    private func openInbox(_ app: XCUIApplication) {
+        let inbox = app.buttons["Inbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.alerts["Files in Inbox"].exists)
+        XCTAssertTrue(inbox.isHittable)
+        inbox.tap()
+        XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 6))
+    }
+
     // Run on a clean simulator seeded with 2026-11-14 0144 Meeting.md and 2026-12-18 1100 Meeting.md in Documents/Inbox.
     func testUnfiledNotesNewestFirst() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let sort = app.buttons["Sort Now"]
-        guard sort.waitForExistence(timeout: 8) else {
-            throw XCTSkip("Needs the two Inbox fixture files")
-        }
-        sort.tap()
+        openInbox(app)
         let newest = app.buttons["2026-12-18 1100 Meeting.md"]
         let oldest = app.buttons["2026-11-14 0144 Meeting.md"]
         XCTAssertTrue(newest.waitForExistence(timeout: 8))

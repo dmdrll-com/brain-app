@@ -106,19 +106,6 @@ struct BrainApp: App {
                 }
             }
         }
-        inbox.onNewItems = {
-            guard notesFolder.isSetupComplete else { return false }
-            if inboxPresenter.isVisible { return true }
-            guard !workflow.canStop, workflow.phase != .starting, workflow.phase != .processing, workflow.phase != .failed,
-                  NSApplication.shared.isActive, NSApplication.shared.modalWindow == nil else { return false }
-            let alert = NSAlert()
-            alert.messageText = "New files in Inbox"
-            alert.informativeText = "Choose where to keep them when you’re ready."
-            alert.addButton(withTitle: "Sort Now")
-            alert.addButton(withTitle: "Later")
-            if alert.runModal() == .alertFirstButtonReturn { showInbox() }
-            return true
-        }
         _inbox = StateObject(wrappedValue: inbox)
         _localConnection = StateObject(wrappedValue: connection)
         _notesFolder = StateObject(wrappedValue: notesFolder)
@@ -134,12 +121,12 @@ struct BrainApp: App {
             } else { Task { await inbox.refresh() } }
         })
         appDelegate.refreshInbox = {
-            if notesFolder.isSetupComplete { inbox.requestPromptOnOpen() }
+            if notesFolder.isSetupComplete { Task { await inbox.refresh() } }
         }
         if notesFolder.isSetupComplete { inbox.startMonitoring() }
         appDelegate.showControls = {
-            if notesFolder.isSetupComplete { inbox.requestPromptOnOpen() }
             if notesFolder.isSetupComplete {
+                Task { await inbox.refresh() }
                 controlsPresenter.show(title: "Brain", defaultSize: RecordingCircleSize.panelSize(canvas: RecordingDisplaySize().canvas)) { controls }
             } else {
                 presenter.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: 640)) {

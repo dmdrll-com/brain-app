@@ -64,8 +64,6 @@ private struct PhoneRootView: View {
     @ObservedObject private var recording = MobileRecordingController.shared
     @StateObject private var inbox = InboxController()
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showInboxPrompt = false
-    @State private var promptedThisVisit = false
     @State private var sheet: Sheet?
 
     @ObservedObject private var preview = LivePreview.shared
@@ -162,29 +160,14 @@ private struct PhoneRootView: View {
                     }
                 }
                 .task(id: scenePhase) {
-                    if scenePhase == .background { promptedThisVisit = false }
                     guard scenePhase == .active else { return }
                     await inbox.refresh()
-                    guard !Task.isCancelled, !promptedThisVisit, !inbox.items.isEmpty,
-                          self.sheet == nil, !recording.isRecording, !recording.isStarting,
-                          recording.errorMessage == nil, !recording.hasPendingProcessing else { return }
-                    promptedThisVisit = true
-                    showInboxPrompt = true
-                }
-                .onChange(of: recording.isStarting) { _, starting in
-                    if starting { showInboxPrompt = false }
                 }
                 .onChange(of: recording.recordings.filter(\.exported).map(\.id)) { _, _ in
                     Task { await inbox.refresh() }
                 }
                 .onChange(of: sheet) { _, current in
                     Task { await inbox.refresh() }
-                }
-                .alert("Files in Inbox", isPresented: $showInboxPrompt) {
-                    Button("Sort Now") { sheet = .inbox }
-                    Button("Later", role: .cancel) {}
-                } message: {
-                    Text("\(inbox.items.count) files are ready to sort.")
                 }
                 .alert("Brain", isPresented: Binding(get: { recording.errorMessage != nil }, set: { if !$0 { recording.errorMessage = nil } })) {
                     Button("OK") { recording.errorMessage = nil }

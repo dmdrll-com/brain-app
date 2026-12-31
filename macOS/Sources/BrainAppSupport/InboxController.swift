@@ -17,8 +17,6 @@ public final class InboxController: ObservableObject {
     @Published public private(set) var errorMessage: String?
     public private(set) var isRefreshing = false
     @Published public private(set) var isMoving = false
-    public var onNewItems: (@MainActor () -> Bool)?
-    private var pendingPrompt = true
     private var revision = 0
     private var refreshRequested = false
     private var syncError: String?
@@ -37,7 +35,6 @@ public final class InboxController: ObservableObject {
     private var grantedURLs: [URL] = []
     private var monitor: Task<Void, Never>?
     public private(set) var shared: SharedFolders?
-    private var seen: Set<String>
 
     private struct SavedDestination: Codable {
         let id: UUID
@@ -52,7 +49,6 @@ public final class InboxController: ObservableObject {
         self.inboxURL = inboxURL
         self.defaults = defaults
         deletionUndoManager.groupsByEvent = false
-        seen = Set(defaults.stringArray(forKey: "BrainInboxSeenItems") ?? [])
         if let data = defaults.data(forKey: "BrainInboxDestinations") {
             do { saved = try JSONDecoder().decode([SavedDestination].self, from: data) }
             catch { errorMessage = "Destination settings could not be read. Reconnect your folders." }
@@ -130,8 +126,6 @@ public final class InboxController: ObservableObject {
         notes = []
         errorMessage = nil
         operationError = nil
-        seen = []
-        pendingPrompt = true
         onFoldersChanged?(connectedFolders)
         Task { await refresh() }
     }
@@ -196,20 +190,6 @@ public final class InboxController: ObservableObject {
         let errors = snapshot.issues + library.issues + [operationError, syncError].compactMap { $0 }
         let message = errors.isEmpty ? nil : errors.joined(separator: "\n")
         if errorMessage != message { errorMessage = message }
-        let signatures = Set(snapshot.items.map(signature))
-        let hasNew = !signatures.subtracting(seen).isEmpty
-        let nextSeen = snapshot.issues.isEmpty ? signatures : seen.union(signatures)
-        if nextSeen != seen {
-            seen = nextSeen
-            defaults.set(Array(seen), forKey: "BrainInboxSeenItems")
-        }
-        if hasNew { pendingPrompt = true }
-        if pendingPrompt, !items.isEmpty, onNewItems?() == true { pendingPrompt = false }
-    }
-
-    public func requestPromptOnOpen() {
-        pendingPrompt = true
-        Task { await refresh() }
     }
 
     public func connectDestination(_ url: URL, name: String? = nil) throws {
@@ -381,10 +361,6 @@ public final class InboxController: ObservableObject {
     public func report(_ error: Error) {
         operationError = error.localizedDescription
         errorMessage = operationError
-    }
-
-    private func signature(_ item: InboxItem) -> String {
-        "\(item.url.path)|\(item.modifiedAt.timeIntervalSince1970)|\(item.byteCount)"
     }
 
     private func restoreDestinations() {
