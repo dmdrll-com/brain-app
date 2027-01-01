@@ -56,7 +56,7 @@ The Watch seals text near pauses after 15 seconds or at 30 seconds, and flushes 
 
 On supported iPhones and Apple Watch Ultra, assign **Record in Brain** through **Settings → Action Button → Shortcut**. Running the shortcut during dictation leaves the session running.
 
-## Google Drive and Brain Trigger
+## Google Drive and Brain MCP
 
 In Settings → Google Drive, choose **Connect Google Drive** on each iPhone
 and Mac. Sign in to the same Google account. The TestFlight OAuth client
@@ -84,7 +84,15 @@ Drive files intact. The journal option exports only Watch sessions.
 
 ### Opt-in assistant alerts
 
-On each sending device, open **Brain Trigger**, use a subscription or
+In **Settings → Google Drive → Brain MCP**, the [ChatGPT Plugin](https://chatgpt.com/plugins/google-drive)
+and [Claude Connector](https://claude.com/marketplace/plugins/google-drive) open the
+official Google Drive integration for each assistant. These links let users set
+up reading on request. Automatic alerts require a separate ChatGPT connection
+to `https://brain.dmdrll.com/mcp` and explicit consent. In [ChatGPT Plugins](https://chatgpt.com/plugins),
+choose **+ → Add custom MCP server** if your account supports it. Use the
+address above and OAuth. Enter a pairing code only on `brain.dmdrll.com`.
+
+On each sending device, open **Brain MCP**, use a subscription or
 Restore Purchases and explicitly allow alerts. For Apple Watch, do this on
 iPhone. TestFlight purchases use Apple's sandbox. Open the Brain connection
 in ChatGPT and enter the short-lived pairing code on the Brain authorization

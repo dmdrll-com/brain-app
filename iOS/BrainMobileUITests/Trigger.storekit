@@ -12,7 +12,7 @@
     {
       "id": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
       "localizations": [],
-      "name": "Brain Trigger",
+      "name": "Brain MCP",
       "subscriptions": [
         {
           "adHocOffers": [],
@@ -25,13 +25,13 @@
           "localizations": [
             {
               "description": "Notify assistants when new Watch text is ready.",
-              "displayName": "Brain Trigger Monthly",
+              "displayName": "Brain MCP Monthly",
               "locale": "en_US"
             }
           ],
           "productID": "com.deemidroll.brain.ios.trigger.monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Brain Trigger Monthly",
+          "referenceName": "Brain MCP Monthly",
           "subscriptionGroupID": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
           "type": "RecurringSubscription"
         },
@@ -46,13 +46,13 @@
           "localizations": [
             {
               "description": "Notify assistants when new Watch text is ready.",
-              "displayName": "Brain Trigger Yearly",
+              "displayName": "Brain MCP Yearly",
               "locale": "en_US"
             }
           ],
           "productID": "com.deemidroll.brain.ios.trigger.yearly",
           "recurringSubscriptionPeriod": "P1Y",
-          "referenceName": "Brain Trigger Yearly",
+          "referenceName": "Brain MCP Yearly",
           "subscriptionGroupID": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
           "type": "RecurringSubscription"
         }

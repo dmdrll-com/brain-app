@@ -138,7 +138,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         do {
             if restore { try await AppStore.sync() }
             if !restore && UserDefaults.standard.bool(forKey: Self.deleted) {
-                status = "Trigger data deleted. Use Restore Purchases to reconnect."
+                status = "Brain MCP data deleted. Use Restore Purchases to reconnect."
                 return
             }
             products = try await Product.products(for: Self.ids).sorted { $0.price < $1.price }
@@ -195,7 +195,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 _ = try await post("disconnect", Data("{}".utf8))
             }
             connected = false
-            status = delete ? "Trigger data deleted. Manage your subscription separately." : "Disconnected. Manage your subscription separately."
+            status = delete ? "Brain MCP data deleted. Manage your subscription separately." : "Disconnected. Manage your subscription separately."
         } catch { status = "Local alerts stopped. Retry disconnect to revoke server access." }
     }
     func saved(_ part: DriveWatchUpdate) async {
@@ -238,16 +238,22 @@ struct BrainTriggerView: View {
     @State private var deleting = false
     var body: some View {
         Form {
-            Section("Automatic alerts") {
-                Text("Notify an assistant after Google Drive confirms the exact text. Watch updates arrive through iPhone. iPhone and Mac send a final update after Stop. Reading requires a separate Drive connection.")
-                Text("Dictation, Drive export and reading on request remain free.")
+            Section("Read transcripts in Google Drive") {
+                Text("Connect the same Google Drive account you use in Brain. Reading files on request is free in Brain.")
+                Link("ChatGPT Plugin", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
+                Link("Claude Connector", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)
+            }
+            Section("Automatic alerts for ChatGPT") {
+                Text("Brain sends an alert after Google Drive confirms each update. Watch sends phrases through iPhone. iPhone and Mac send one update after Stop.")
                 if !driveReady {
-                    Text("Alerts require a direct Google Drive connection. You can subscribe or restore purchases before connecting.")
+                    Text("Connect Brain to Google Drive to enable alerts.")
                     if drivePath.isEmpty { DriveLoginButton(reconnecting:false) }
                 }
                 if !model.active {
                     ForEach(model.products, id: \.id) { product in
-                        Button(product.displayName + " · " + product.displayPrice + (product.id.hasSuffix("monthly") ? " / month" : " / year")) {
+                        let monthly = product.id.hasSuffix(".monthly")
+                        let plan = monthly ? "Brain MCP Monthly" : "Brain MCP Yearly"
+                        Button(plan + " · " + product.displayPrice + (monthly ? " / month" : " / year")) {
                             Task { await model.purchase(product) }
                         }
                     }
@@ -257,8 +263,12 @@ struct BrainTriggerView: View {
                 Link("Manage Subscription", destination: URL(string:"https://apps.apple.com/account/subscriptions")!)
                 if !model.status.isEmpty { Text(model.status).font(.footnote) }
             }
-            Section("Connect ChatGPT") {
-                if !driveReady { Text("Connect Google Drive to enable alerts.") }
+            .disabled(model.busy)
+            Section("Connect Brain MCP to ChatGPT") {
+                Text("In ChatGPT Plugins, choose + → Add custom MCP server. Use the address below and select OAuth. Only enter a pairing code on brain.dmdrll.com.")
+                Text(verbatim: "https://brain.dmdrll.com/mcp")
+                    .font(.callout.monospaced()).textSelection(.enabled)
+                Link("Open ChatGPT Plugins", destination: URL(string:"https://chatgpt.com/plugins")!)
                 if model.active && driveReady {
                     Button("Create Pairing Code") { consent = true }
                     if !model.code.isEmpty {
@@ -268,18 +278,19 @@ struct BrainTriggerView: View {
                 }
                 if model.connected { Button("Disconnect All Assistants", role: .destructive) { Task { await model.disconnect() } } }
             }
+            .disabled(model.busy)
             Section {
-                Button("Delete Trigger Data", role: .destructive) { deleting = true }
+                Button("Delete Brain MCP Data", role: .destructive) { deleting = true }
+                    .disabled(model.busy)
                     .confirmationDialog("Delete pairing, alert and billing records from Brain? This does not cancel your App Store subscription or delete Drive files. Restoring purchases can recreate billing records.", isPresented: $deleting, titleVisibility: .visible) {
-                        Button("Delete Trigger Data", role: .destructive) { Task { await model.disconnect(delete: true) } }
+                        Button("Delete Brain MCP Data", role: .destructive) { Task { await model.disconnect(delete: true) } }
                     }
                 Link("Privacy", destination: URL(string:"https://brain.dmdrll.com/privacy")!)
                 Link("Terms of Use", destination: URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Brain Trigger")
-        .disabled(model.busy)
+        .navigationTitle("Brain MCP")
         .task { await model.refresh() }
         .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new sessions on this device and its paired Watch? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
             Button("Allow Transcript Alerts") { Task { await model.pair() } }

@@ -359,9 +359,9 @@ public struct DriveExportSection: View {
                     .font(.caption).foregroundStyle(.secondary)
                 DriveLoginButton(reconnecting: !path.isEmpty)
                 #if os(iOS)
-                NavigationLink("Brain Trigger") { BrainTriggerView() }
+                NavigationLink("Brain MCP") { BrainTriggerView() }
                 #else
-                Button("Brain Trigger") { showTrigger = true }
+                Button("Brain MCP") { showTrigger = true }
                 #endif
             }
             if path.isEmpty {
@@ -381,7 +381,7 @@ public struct DriveExportSection: View {
             } else {
                 Text(path).font(.caption).textSelection(.enabled)
                 if !DriveTranscriptCopies.verifiedMode {
-                    Text("This file provider cannot confirm uploads. To use Brain Trigger, finish pending copies, stop saving copies and connect Google Drive directly. Existing files stay in place.")
+                    Text("This file provider cannot confirm uploads. To use Brain MCP, finish pending copies, stop saving copies and connect Google Drive directly. Existing files stay in place.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Text(status).font(.caption).foregroundStyle(.secondary)
