@@ -64,6 +64,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var code = ""
     @Published var active = false
     @Published var busy = false
+    @Published private(set) var loginOptions: [String] = []
+    @Published private(set) var linked: [String] = []
+    var isTestFlightAccount: Bool { sandbox }
     @Published var connected = UserDefaults.standard.double(forKey: enabled) > 0
     private var sending = false
     private var nextAttempt: Task<Void,Never>?
@@ -126,6 +129,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         UserDefaults.standard.set(test,forKey:Self.sandboxKey)
         guard let paid = reply["active"] as? Bool else { throw TriggerFailure() }
         active = paid
+        if paid { await loadIdentity() }
         UserDefaults.standard.removeObject(forKey: Self.deleted)
         if !paid { queue = [] }
         await tx.finish()
@@ -164,16 +168,59 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         } catch { status = "Purchase not verified. Try Restore Purchases." }
     }
+    private func loadIdentity() async {
+        let result = try? await post("identity/status", Data("{}".utf8))
+        loginOptions = (result?["available"] as? [String] ?? []).filter { ["apple", "google"].contains($0) }
+        linked = result?["linked"] as? [String] ?? []
+    }
+
+    func signIn(_ provider: String) async {
+        guard active, !busy, loginOptions.contains(provider) else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let state = try DriveOAuth.random(), verifier = try DriveOAuth.random()
+            let challenge = DriveOAuth.base64(Data(SHA256.hash(data: Data(verifier.utf8))))
+            let result = try await post("identity/start", JSONEncoder().encode([
+                "provider": provider, "state": state, "challenge": challenge
+            ]))
+            guard let ticket = result["ticket"] as? String else { throw TriggerFailure() }
+            let reply = try await DriveLogin().signInToBrain(ticket: ticket, state: state)
+            let finish = try await post("identity/finish", JSONEncoder().encode(["code": reply, "verifier": verifier]))
+            guard finish["provider"] as? String == provider else { throw TriggerFailure() }
+            await loadIdentity()
+            status = "Signed in. Allow alerts separately to connect ChatGPT."
+        } catch { status = "Could not sign in to Brain MCP. Try again with the same account." }
+    }
+
+    func signOut() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        stopLocal()
+        do {
+            _ = try await post("identity/logout", Data("{}".utf8))
+            linked = []
+            status = "Signed out. Drive export is unchanged."
+        } catch { status = "Alerts stopped here. Retry sign out to revoke access on the server." }
+    }
+
     func pair() async {
         guard !busy, active, DriveTranscriptCopies.verifiedMode else { return }
         busy = true
         defer { busy = false }
         do {
-            let reply = try await post("pair", JSONEncoder().encode(["consent":true]))
-            guard let value = reply["code"] as? String else { throw TriggerFailure() }
+            let useCode = linked.isEmpty
+            let reply = try await post(useCode ? "pair" : "identity/enable", JSONEncoder().encode(["consent":true]))
+            let value = reply["code"] as? String ?? ""
+            guard useCode ? !value.isEmpty : reply["enabled"] as? Bool == true else { throw TriggerFailure() }
             code = value
             connected = true
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.enabled)
+            if !useCode {
+                status = "Alerts enabled. Sign in to Brain in ChatGPT and ask Dot to monitor new transcripts and updates."
+                return
+            }
             Task {
                 try? await Task.sleep(for: .seconds(300))
                 if code == value { code = "" }
@@ -189,6 +236,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             if delete {
                 _ = try await post("delete", JSONEncoder().encode(["confirm":true]))
                 UserDefaults.standard.set(true, forKey: Self.deleted)
+                linked = []
                 products = []
                 active = false
             } else {
@@ -236,6 +284,7 @@ struct BrainTriggerView: View {
     private var driveReady: Bool { !drivePath.isEmpty && DriveTranscriptCopies.verifiedMode }
     @State private var consent = false
     @State private var deleting = false
+    @State private var loggingOut = false
     var body: some View {
         Form {
             Section("Read transcripts in Google Drive") {
@@ -264,13 +313,35 @@ struct BrainTriggerView: View {
                 if !model.status.isEmpty { Text(model.status).font(.footnote) }
             }
             .disabled(model.busy)
+            if model.active && (!model.loginOptions.isEmpty || !model.linked.isEmpty) {
+                Section("Brain MCP account") {
+                    Text("Use the same account when you connect Brain in ChatGPT. Signing in does not share files.")
+                    ForEach(model.loginOptions, id: \.self) { provider in
+                        let label = provider == "apple" ? "Apple" : "Google"
+                        if model.linked.contains(provider) {
+                            Label("Signed in with " + label, systemImage: "checkmark.circle")
+                        } else {
+                            Button("Sign in with " + label) { Task { await model.signIn(provider) } }
+                        }
+                    }
+                    if !model.linked.isEmpty {
+                        Button("Sign Out of Brain MCP", role: .destructive) { loggingOut = true }
+                            .confirmationDialog("Unlink sign-ins and disconnect ChatGPT on all devices? Drive files and your subscription stay in place.", isPresented: $loggingOut, titleVisibility: .visible) {
+                                Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+                            }
+                    }
+                }.disabled(model.busy)
+            }
             Section("Connect Brain MCP to ChatGPT") {
-                Text("In ChatGPT Plugins, choose + → Add custom MCP server. Use the address below and select OAuth. Only enter a pairing code on brain.dmdrll.com.")
+                Text("In ChatGPT Plugins, choose + → Add custom MCP server. Use the address below and select OAuth. Sign in or enter a pairing code only on brain.dmdrll.com.")
                 Text(verbatim: "https://brain.dmdrll.com/mcp")
                     .font(.callout.monospaced()).textSelection(.enabled)
                 Link("Open ChatGPT Plugins", destination: URL(string:"https://chatgpt.com/plugins")!)
                 if model.active && driveReady {
-                    Button("Create Pairing Code") { consent = true }
+                    if !model.linked.isEmpty && model.isTestFlightAccount {
+                        Text("Select I use TestFlight when signing in from ChatGPT.")
+                    }
+                    Button(model.linked.isEmpty ? "Create Pairing Code" : "Enable Transcript Alerts") { consent = true }
                     if !model.code.isEmpty {
                         Text(model.code).font(.body.monospaced()).textSelection(.enabled).privacySensitive()
                         Text("Enter this code only on the Brain page opened from ChatGPT within five minutes. Connect the same Google Drive account to ChatGPT and request transcript alerts.").font(.footnote)
@@ -282,7 +353,7 @@ struct BrainTriggerView: View {
             Section {
                 Button("Delete Brain MCP Data", role: .destructive) { deleting = true }
                     .disabled(model.busy)
-                    .confirmationDialog("Delete pairing, alert and billing records from Brain? This does not cancel your App Store subscription or delete Drive files. Restoring purchases can recreate billing records.", isPresented: $deleting, titleVisibility: .visible) {
+                    .confirmationDialog("Delete sign-in links, pairing, alert and billing records from Brain? This does not cancel your App Store subscription or delete Drive files. Restoring purchases can recreate billing records.", isPresented: $deleting, titleVisibility: .visible) {
                         Button("Delete Brain MCP Data", role: .destructive) { Task { await model.disconnect(delete: true) } }
                     }
                 Link("Privacy", destination: URL(string:"https://brain.dmdrll.com/privacy")!)

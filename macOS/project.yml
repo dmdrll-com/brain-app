@@ -50,6 +50,8 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         CFBundleURLTypes:
+          - CFBundleURLName: Brain MCP login
+            CFBundleURLSchemes: [com.deemidroll.brain.login]
           - CFBundleURLName: Brain Google Drive
             CFBundleURLSchemes: [com.googleusercontent.apps.779535897206-fvklorbup8lskj8t73mqevavtki59hpl]
         LSUIElement: true

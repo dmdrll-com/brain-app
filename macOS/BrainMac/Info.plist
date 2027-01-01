@@ -26,6 +26,14 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
+			<string>Brain MCP login</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.deemidroll.brain.login</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
 			<string>Brain Google Drive</string>
 			<key>CFBundleURLSchemes</key>
 			<array>

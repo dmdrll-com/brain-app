@@ -19,6 +19,25 @@ struct DriveLoginTests {
         #expect(code == "success")
     }
 
+    @Test func brainAndDriveCallbacksAreSeparate() async throws {
+        let scheme = "com.deemidroll.brain.login"
+        let url = try #require(URL(string: scheme + ":/oauthredirect?state=fixture&code=ok"))
+        let code = try await DriveLogin.authorizationCode(state:"fixture", scheme:scheme) { complete in
+            DispatchQueue.global().async { complete(url, nil) }
+            return true
+        }
+        #expect(code == "ok")
+        for (expected, wrong) in [(scheme, Self.redirect), (DriveOAuth.scheme, url.absoluteString),
+                                  (scheme, url.absoluteString + "#error")] {
+            await #expect(throws: DriveFailure.self) {
+                try await DriveLogin.authorizationCode(state:"fixture", scheme:expected) { complete in
+                    complete(URL(string:wrong), nil)
+                    return true
+                }
+            }
+        }
+    }
+
     @Test func rejectedStartIgnoresLateCallback() async {
         await #expect(throws: DriveFailure.self) {
             try await DriveLogin.authorizationCode(state:"fixture") { complete in

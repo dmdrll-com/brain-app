@@ -110,10 +110,25 @@ enum DriveOAuth {
                                                "grant_type":"authorization_code", "redirect_uri":DriveOAuth.redirect])
     }
 
+    func signInToBrain(ticket: String, state: String) async throws -> String {
+        guard ticket.range(of: #"^(tf\.)?[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
+              let url = URL(string: "https://brain.dmdrll.com/api/trigger/login/start?ticket=" + ticket) else {
+            throw DriveFailure.signIn
+        }
+        let scheme = "com.deemidroll.brain.login"
+        defer { web = nil }
+        return try await Self.authorizationCode(state: state, scheme: scheme) { completion in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme, completionHandler: completion)
+            session.presentationContextProvider = self
+            web = session
+            return session.start()
+        }
+    }
+
     // Safari may return on an XPC queue. The completion must be Sendable,
     // even if creating the authentication session requires the main actor.
     static func authorizationCode(
-        state: String, start: (@escaping @Sendable (URL?, Error?) -> Void) -> Bool
+        state: String, scheme: String = DriveOAuth.scheme, start: (@escaping @Sendable (URL?, Error?) -> Void) -> Bool
     ) async throws -> String {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
             let pending = OSAllocatedUnfairLock(initialState: Optional(continuation))
@@ -123,7 +138,7 @@ enum DriveOAuth {
                     defer { value = nil }
                     return value
                 }) else { return }
-                guard error == nil, let callback, callback.scheme == DriveOAuth.scheme,
+                guard error == nil, let callback, callback.scheme == scheme, callback.fragment == nil,
                       callback.host == nil, callback.path == "/oauthredirect",
                       let items = URLComponents(url:callback,resolvingAgainstBaseURL:false)?.queryItems,
                       items.filter({ $0.name == "state" }).map(\.value) == [state],
