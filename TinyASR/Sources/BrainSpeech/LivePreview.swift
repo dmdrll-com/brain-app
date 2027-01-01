@@ -135,7 +135,13 @@ extension LiveSegment {
                         sound.start - previous.end <= 0.8 { continue }
                 }
                 let direct = keys[i], copy = keys[j]
-                if abs(voice.end - sound.end) <= 0.35, copy.count >= 7, direct.count > copy.count,
+                // A brief loopback may start mid-sentence. For five or six words,
+                // insist on sustained overlap and nearly identical ending times.
+                let endDelta = abs(voice.end - sound.end)
+                let alignedTail = (5...6).contains(copy.count) && direct.count >= copy.count + 2 &&
+                    sound.start - voice.start >= 0.5 && min(sound.end, voice.end) - sound.start >= 1 &&
+                    endDelta <= 0.12
+                if (alignedTail || (copy.count >= 7 && endDelta <= 0.35)), direct.count > copy.count,
                    direct.suffix(copy.count).elementsEqual(copy) {
                     echoes.insert(j)
                 } else if abs(voice.start - sound.start) <= 0.35,

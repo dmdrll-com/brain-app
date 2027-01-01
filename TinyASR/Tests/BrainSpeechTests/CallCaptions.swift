@@ -198,6 +198,27 @@ func splitCallEcho() {
     #expect(count("at 9", start: 11) == 2)
 }
 
+@Test func shortLoopbackTail() {
+    // Synthetic Telegram call. The other party sends a different phrase.
+    let mic = LiveSegment(system: false, start: 28.554, end: 31.394,
+                          text: "Yellow Mountain VII, the train arrives at noon.")
+    let remote = LiveSegment(system: true, start: 24.94, end: 26.74,
+                             text: "Blue ocean nine.")
+    func merged(_ words: String, start: Double = 30.1, end: Double = 31.46) -> [String] {
+        let sound = LiveSegment(system: true, start: start, end: end, text: words)
+        return LiveSegment.merged([sound, mic, remote]).map(\.text)
+    }
+    let tail = "The train arrives at noon."
+    #expect(merged(tail) == [remote.text, mic.text])
+    #expect(merged("The train arrives at one.").count == 3)
+    #expect(merged("No, the train arrives at noon.").count == 3)
+    #expect(merged("at noon").count == 3)
+    #expect(merged(tail, start: 31.4, end: 32.8).count == 3)
+    #expect(merged(tail, start: 31.1, end: 31.46).count == 3)
+    #expect(merged(tail, end: 31.7).count == 3)
+    #expect(merged(tail, start: 28.55).count == 3)
+}
+
 @Test func loopbackWithEarlierSystemSpeech() {
     let first = LiveSegment(system: true, start: 131.6, end: 136.6,
         text: "Please keep these earlier words. The green bicycle is at the library.")
