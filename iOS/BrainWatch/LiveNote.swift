@@ -362,7 +362,7 @@ private final class LiveInput: @unchecked Sendable {
                 return
             }
             guard let first = delivery.next(in: files) else { return }
-            let data = try Data(contentsOf: first)
+            let data = try queue.directPayload(for: first, pending: files)
             let key = first.deletingPathExtension().lastPathComponent
             inFlight = key
             // WatchConnectivity delivers both callbacks off the main actor, possibly
@@ -382,7 +382,8 @@ private final class LiveInput: @unchecked Sendable {
                 Task { @MainActor in
                     guard self.inFlight == key else { return }
                     self.inFlight = nil
-                    self.enqueue(key, data)
+                    // Only the synchronous request may mark the first outstanding part.
+                    if let original = try? Data(contentsOf: first) { self.enqueue(key, original) }
                 }
             }
         } catch { message = "Check watch storage" }

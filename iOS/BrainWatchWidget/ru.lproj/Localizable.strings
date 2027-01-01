@@ -1,3 +1,5 @@
 "Quick capture" = "Быстрый захват";
 "Open Brain quick capture" = "Открыть быстрый захват Brain";
 "Open privacy-safe quick capture without showing note content." = "Открывает приватный быстрый захват без текста заметок.";
+"Start Transcription" = "Начать транскрипцию";
+"Open Brain and start transcribing. Pressing again keeps the current session running." = "Открывает Brain и запускает транскрипцию. Повторное нажатие не останавливает её.";

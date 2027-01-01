@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     MARKETING_VERSION: "1.0.1"
-    CURRENT_PROJECT_VERSION: "91"
+    CURRENT_PROJECT_VERSION: "92"
     CODE_SIGN_STYLE: Automatic
 packages:
   BrainPackage:
@@ -25,6 +25,7 @@ targets:
       - path: BrainPhone
         excludes:
           - "*.shortcut"
+      - path: ControlsShared/StartTranscriptionIntent.swift
       - path: MobileShared
         excludes: [MobileVoiceCaptureController.swift]
       - path: Brand/Nunito/OFL.txt
@@ -85,11 +86,36 @@ targets:
         product: BrainMobileCore
       - package: BrainPackage
         product: BrainOfflineTranscription
+      - target: BrainControls
+        embed: true
+        link: false
       - target: BrainWatch
         embed: true
         link: false
     scheme:
       testTargets: [BrainMobileRuntimeTests, BrainMobileUITests]
+
+  BrainControls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - BrainControls
+      - ControlsShared
+    info:
+      path: BrainControls/Info.plist
+      properties:
+        CFBundleDisplayName: Brain
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios.controls
+        PRODUCT_NAME: BrainControls
+        APPLICATION_EXTENSION_API_ONLY: YES
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) BRAIN_CONTROLS_EXTENSION"
 
   BrainWatch:
     type: application
@@ -104,6 +130,7 @@ targets:
         buildPhase: resources
       - BrainWatch
       - WatchShared/CaptureStatus.swift
+      - path: ControlsShared/StartTranscriptionIntent.swift
       - path: MobileShared
         excludes: [MobileVoiceCaptureController.swift, MobileRecordingController.swift]
       - path: Brand/Nunito/OFL.txt
@@ -148,6 +175,7 @@ targets:
     deploymentTarget: "11.0"
     sources:
       - BrainWatchWidget
+      - ControlsShared
       - WatchShared/CaptureStatus.swift
     info:
       path: BrainWatchWidget/Info.plist
@@ -161,6 +189,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios.watchkitapp.widget
         PRODUCT_NAME: BrainWatchWidget
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) BRAIN_CONTROLS_EXTENSION"
         BRAIN_STATUS_GROUP: org.example.brain.ios.watchkitapp.status
         CODE_SIGN_ENTITLEMENTS: WatchShared/Status.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES

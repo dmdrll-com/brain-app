@@ -67,5 +67,8 @@ struct BrainQuickCaptureWidget: Widget {
 struct BrainWatchWidgets: WidgetBundle {
     var body: some Widget {
         BrainQuickCaptureWidget()
+        if #available(watchOS 26, *) {
+            StartTranscriptionControl()
+        }
     }
 }

@@ -10,11 +10,7 @@ struct RecordVoiceCommandIntent: AudioRecordingIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        #if os(iOS)
-        MobileRecordingController.shared.handleCaptureLaunch()
-        #else
-        LiveNote.shared.handleCaptureLaunch()
-        #endif
+        BrainTranscriptionAction.start()
         return .result()
     }
 }
@@ -27,5 +23,16 @@ struct BrainAppShortcuts: AppShortcutsProvider {
             shortTitle: "Start Transcription",
             systemImageName: "mic.circle.fill"
         )
+    }
+}
+
+@MainActor
+enum BrainTranscriptionAction {
+    static func start() {
+        #if os(iOS)
+        MobileRecordingController.shared.handleCaptureLaunch()
+        #else
+        LiveNote.shared.handleCaptureLaunch()
+        #endif
     }
 }

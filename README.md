@@ -54,7 +54,13 @@ On Apple Watch, open Inbox from the top right. The complication opens Brain. Tap
 
 The Watch seals text near pauses after 15 seconds or at 30 seconds, and flushes the last segment on Stop. A local queue keeps unacknowledged text while disconnected. The paired phone writes one Markdown file per session to its configured Inbox. To retry, open Brain on both devices and check the pending count in Watch settings. Keep the file in place and preserve its receipt comment until delivery finishes. The phone confirms a local write. iCloud Drive controls subsequent synchronization.
 
-On a supported iPhone or Apple Watch Ultra, choose **Settings → Action Button → Shortcut → Brain → Start Transcription** on each device. On iPhone, press and hold the Action Button. On Apple Watch, press it once. Allow microphone access on first use. Pressing again keeps the current transcription running. Tap the center button in Brain to stop.
+On iPhone with iOS 18 or later, find **Brain → Start Transcription** in the Controls gallery. Add it in Control Center, select it under **Settings → Action Button → Controls**, or replace a Lock Screen control while customizing the Lock Screen. The system opens Brain and may ask you to unlock the device or allow microphone access.
+
+On Apple Watch with watchOS 26 or later, add **Start Transcription** in Control Center. For the Ultra Action Button, choose **Settings → Action Button → Shortcut** and select Brain’s **Start Transcription** shortcut. If your Watch lists only saved shortcuts, add that action to a shortcut on iPhone and enable **Show on Apple Watch**. The watch face complication still opens Brain without starting transcription.
+
+The shortcut is also available on iPhone. Both entry points start a session on the device you use. Pressing again leaves the current session running. Tap the center button in Brain to stop.
+
+If the Watch has already delivered earlier parts but the original note is missing from the selected Inbox, Brain saves the remaining text in a separate **Recovered** Markdown file. The file shows where the continuation starts. The original note stays in place.
 
 ## Google Drive and Brain MCP
 

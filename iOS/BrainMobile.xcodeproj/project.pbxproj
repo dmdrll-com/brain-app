@@ -10,17 +10,18 @@
 		02FEC122E31ABEFF72B33BB1 /* PhoneWatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 350020B7ACEA3FFD13768C4D /* PhoneWatchBridge.swift */; };
 		04DD714F048A2267B9F06CE7 /* CaptureStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B6B1779236106AD4F362A9 /* CaptureStatus.swift */; };
 		0DC46E9284176DACB3054206 /* NoteTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34D8C9176215FB18097BD891 /* NoteTransfer.swift */; };
-		0EC419ED1DE20BA8EA129AD6 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AF2902C44B2483561336D921 /* LICENSE */; };
 		136B313840DBF3D9917F6604 /* tinylid.bin in Resources */ = {isa = PBXBuildFile; fileRef = 0A84359C793C89107CDD701E /* tinylid.bin */; };
 		13E3CEE6669FF3F923676778 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = ABCE5C9541BA0499D88E9013 /* OFL.txt */; };
 		1AEE7C126AC72BA5BA5DB5FB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6DC1D4821D202E0BBB3C3AFC /* PrivacyInfo.xcprivacy */; };
 		204063C48026A1B8DB3A04C2 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = BAF834CD0D6258713DF8327F /* Localizable.strings */; };
+		0EC419ED1DE20BA8EA129AD6 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AF2902C44B2483561336D921 /* LICENSE */; };
 		2874FE069132A2CA1FFEF68F /* BrainCore in Frameworks */ = {isa = PBXBuildFile; productRef = 36D8A8E73CBA94451FB1B9E3 /* BrainCore */; };
 		2894AFABC0D22F8D823ACA80 /* BrainWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD8363556026322AFC20F7C /* BrainWatchApp.swift */; };
 		3145C4D4173EE8AC3E296115 /* BrainWatchWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ED6A5856097219CF8874427 /* BrainWatchWidget.swift */; };
 		376FC3A2756DDCC2D2E50C78 /* BrainMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = FCA86498280A1C986B98A964 /* BrainMobileCore */; };
 		3EA0BD65A7AC244E201B6190 /* MobileCrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C825EF9B16A2D264C9573A2 /* MobileCrashReporting.swift */; };
 		3F641827EF64FA842B91EE1F /* BrainRecordingMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC1453FD467706D32C30B972 /* BrainRecordingMark.swift */; };
+		4032A167791AB8A47D8BFC03 /* StartTranscriptionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 352AF357FE0CA3468481C753 /* StartTranscriptionIntent.swift */; };
 		46ECD65A1B26A18EB266B179 /* BrainWatchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E65103B9EC1D97A80489775 /* BrainWatchUITests.swift */; };
 		538BDDC763389E16B72D851B /* BrainWatchWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FA21B0BC84107AE3AE2D2B74 /* BrainWatchWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		587DDD636D89DEDD90E70B23 /* MobileVoiceCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D93D636F4237A9BCA778065 /* MobileVoiceCaptureController.swift */; };
@@ -29,35 +30,44 @@
 		66B892084B159D814F9CE667 /* Trigger.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 1A4E923D6802985FEF994187 /* Trigger.storekit */; };
 		69A02209206B9A908482E16D /* WatchPhoneBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 447CF016AB859AFE902D7B2E /* WatchPhoneBridge.swift */; };
 		6E8F70FAF824E23790AC599D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5E3E7C26AE33B2D65C03E218 /* Assets.xcassets */; };
+		75241ACB5FA1CD7DE7BF62F4 /* StartTranscriptionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 352AF357FE0CA3468481C753 /* StartTranscriptionIntent.swift */; };
 		7D7DAB4CD86B731C23976998 /* BrainPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F9DDA353F1AF17CEFB19D81 /* BrainPhoneApp.swift */; };
 		7DBE9FC98515B8475B3E6EAB /* BrainRecordingMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC1453FD467706D32C30B972 /* BrainRecordingMark.swift */; };
 		7DDB7E764F258E8151BD34FE /* BrainMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = BB8D0B904876566763B1CE17 /* BrainMobileCore */; };
 		7E9FB003FA9F23A1D99EFF19 /* BrainCore in Frameworks */ = {isa = PBXBuildFile; productRef = CEC938C6CD29FFE3A7B9148C /* BrainCore */; };
+		98584E25CDD8D94428DB44C3 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AF2902C44B2483561336D921 /* LICENSE */; };
 		80B56DEB08817850FD723710 /* FiledNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49FC3470D13959F3AC29CFE6 /* FiledNotesView.swift */; };
 		84C6957859EBCF2D8FEED0FA /* en-ru-uk.tzf in Resources */ = {isa = PBXBuildFile; fileRef = A318B8584E5E1091A01B1F77 /* en-ru-uk.tzf */; };
 		852611BB21B731FDC990A2E8 /* CaptureStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B6B1779236106AD4F362A9 /* CaptureStatus.swift */; };
 		91A3BD18EF2391EB8F2BB4F6 /* LiveNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = B507D079F4108F64571A140B /* LiveNote.swift */; };
 		91D2D568A5521FF8AA1DDD41 /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = 19A23D0BF613FEFF640B050F /* ThirdPartyNotices.txt */; };
 		95CF36455A1EF1738E964D94 /* MobileCrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C825EF9B16A2D264C9573A2 /* MobileCrashReporting.swift */; };
-		98584E25CDD8D94428DB44C3 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AF2902C44B2483561336D921 /* LICENSE */; };
 		A3B3DFC6008ECCC12E6C2B98 /* MobileAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 172D355CA46D011E49777627 /* MobileAppIntents.swift */; };
 		A554C0722487576FAC285A52 /* BrainMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = 92412C11F3CD47FE30A813E8 /* BrainMobileCore */; };
 		A66658F06BBD9BBE93D81C51 /* silero_vad.onnx in Resources */ = {isa = PBXBuildFile; fileRef = BA3A2D8FBBEF54366E7D2599 /* silero_vad.onnx */; };
+		A8B930AEC1DF70BD0D61FBE6 /* StartTranscriptionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 352AF357FE0CA3468481C753 /* StartTranscriptionIntent.swift */; };
 		AA16F6711D059623E9744559 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 01CBFC74BA2CAC63E80E4CD3 /* PrivacyInfo.xcprivacy */; };
 		AA72845E5E3AB29CAAA8815C /* NoteTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34D8C9176215FB18097BD891 /* NoteTransfer.swift */; };
 		B051AA403FCC1007E3B294EB /* MobileAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 172D355CA46D011E49777627 /* MobileAppIntents.swift */; };
 		B4A60D71E9ED2653719A155D /* AudioCallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB308ECCA8BCDE3D56BDDEFF /* AudioCallbackTests.swift */; };
+		B94A07EE6A00B76D21752EB0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B19F34904A89618D2B248467 /* PrivacyInfo.xcprivacy */; };
 		BE1ABF08D3659B9A5DC54C9F /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F81FD2FA7DF808E6612A34C2 /* InboxView.swift */; };
 		C0FFDB3214BF8C8FB54000C3 /* InboxController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3469E622D674950E9092F0E /* InboxController.swift */; };
+		C4CC0853E618043AFA499762 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 94186E63B736FCC6500D3BC5 /* Localizable.strings */; };
 		C5471598E4E6C9327EC9BC14 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = CFA65D4CD45FF606977E7A78 /* Localizable.strings */; };
 		CA41A8B82155C336AE3B1C78 /* MobileCrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C825EF9B16A2D264C9573A2 /* MobileCrashReporting.swift */; };
+		CAAB04005E00DB15EFE71AD5 /* StartTranscriptionControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF6CFEBD2F89E861B56FA9BA /* StartTranscriptionControl.swift */; };
 		CDC3C7A6C57161BDABC0FD46 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7A729C9CF87D949FA934C4A5 /* PrivacyInfo.xcprivacy */; };
 		D22A927AD87D0ABC8F1666F5 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = ABCE5C9541BA0499D88E9013 /* OFL.txt */; };
+		D5B419D953536D8A93CE7F3B /* StartTranscriptionControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF6CFEBD2F89E861B56FA9BA /* StartTranscriptionControl.swift */; };
 		DD08E24EC8F9D61D22401D63 /* TriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01E12EAA85EBF0D94DB255D /* TriggerTests.swift */; };
 		DFCB15A5572E201EFDECD128 /* BrainWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 0A3C7E142E8C00DECB5D8310 /* BrainWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		EAE0636C99AE95CBC5D9CA0D /* MobileRecordingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A5FCFD1BDBB4F09F0693A6 /* MobileRecordingController.swift */; };
 		EF6C40EB10C8565579ADD2FC /* silero_vad.onnx in Resources */ = {isa = PBXBuildFile; fileRef = BA3A2D8FBBEF54366E7D2599 /* silero_vad.onnx */; };
+		F0A37D474517314DB5C0A3CC /* BrainControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8C914E3A3003FE556F9FD9 /* BrainControls.swift */; };
+		F0E20D707BEDBD7514175124 /* BrainControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C9092B333873FEC94F4BA878 /* BrainControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F1079EAC64248C2711F81D96 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DA0F94000BC1D0B52C836ACB /* Assets.xcassets */; };
+		F164F461CABDB7EAAAEAB6E0 /* StartTranscriptionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 352AF357FE0CA3468481C753 /* StartTranscriptionIntent.swift */; };
 		F72B9F21373A39F678314FD2 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 1D786F8194695491BC94468D /* Localizable.strings */; };
 		F992D228E435BF9B0FAE0B2F /* BrainMobileUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26AE8A464037892F304FC74C /* BrainMobileUITests.swift */; };
 		FECB8B8F195E56B80ABD3846 /* BrainOfflineTranscription in Frameworks */ = {isa = PBXBuildFile; productRef = 09DECEC8F7028271E2040A1F /* BrainOfflineTranscription */; };
@@ -85,6 +95,13 @@
 			remoteGlobalIDString = AD13655EA7F5877A87108DD6;
 			remoteInfo = BrainWatch;
 		};
+		CC35285EB8127298B505EB3B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0B88B41F28620BC9E56EB498 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 87D8D29BE5334DBE91998D54;
+			remoteInfo = BrainControls;
+		};
 		DFA11617DE7916E18F2357F9 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 0B88B41F28620BC9E56EB498 /* Project object */;
@@ -95,6 +112,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		0944574F26F08D9CE99BE22B /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				F0E20D707BEDBD7514175124 /* BrainControls.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		11389111FC7275071000F014 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -133,7 +161,9 @@
 		26AE8A464037892F304FC74C /* BrainMobileUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainMobileUITests.swift; sourceTree = "<group>"; };
 		34D8C9176215FB18097BD891 /* NoteTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTransfer.swift; sourceTree = "<group>"; };
 		350020B7ACEA3FFD13768C4D /* PhoneWatchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchBridge.swift; sourceTree = "<group>"; };
+		352AF357FE0CA3468481C753 /* StartTranscriptionIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartTranscriptionIntent.swift; sourceTree = "<group>"; };
 		36C9681E21FA0AC82CEB4FA7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		3B8C914E3A3003FE556F9FD9 /* BrainControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainControls.swift; sourceTree = "<group>"; };
 		42AFFE3AB65F843C46070424 /* BrainMobileRuntimeTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BrainMobileRuntimeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		447CF016AB859AFE902D7B2E /* WatchPhoneBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPhoneBridge.swift; sourceTree = "<group>"; };
 		49FC3470D13959F3AC29CFE6 /* FiledNotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiledNotesView.swift; sourceTree = "<group>"; };
@@ -144,14 +174,17 @@
 		6DC1D4821D202E0BBB3C3AFC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		75A5FCFD1BDBB4F09F0693A6 /* MobileRecordingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileRecordingController.swift; sourceTree = "<group>"; };
 		7A729C9CF87D949FA934C4A5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		7E345C48CFED5847A30647D1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		94186E63B736FCC6500D3BC5 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = ru.lproj/Localizable.strings; sourceTree = "<group>"; };
 		99BAF5CB3C3029D6969E0698 /* BrainWatchUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BrainWatchUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9ED6A5856097219CF8874427 /* BrainWatchWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainWatchWidget.swift; sourceTree = "<group>"; };
 		A2B6B1779236106AD4F362A9 /* CaptureStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureStatus.swift; sourceTree = "<group>"; };
 		A318B8584E5E1091A01B1F77 /* en-ru-uk.tzf */ = {isa = PBXFileReference; path = "en-ru-uk.tzf"; sourceTree = "<group>"; };
+		AF2902C44B2483561336D921 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		ABCE5C9541BA0499D88E9013 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 		AD1D2C7215C2A4C64BC296A9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		ADD776601C630BF3506EA4C0 /* BrainMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BrainMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		AF2902C44B2483561336D921 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
+		B19F34904A89618D2B248467 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B3469E622D674950E9092F0E /* InboxController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxController.swift; sourceTree = "<group>"; };
 		B507D079F4108F64571A140B /* LiveNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveNote.swift; sourceTree = "<group>"; };
 		BA3A2D8FBBEF54366E7D2599 /* silero_vad.onnx */ = {isa = PBXFileReference; path = silero_vad.onnx; sourceTree = "<group>"; };
@@ -159,7 +192,9 @@
 		BB308ECCA8BCDE3D56BDDEFF /* AudioCallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCallbackTests.swift; sourceTree = "<group>"; };
 		BD46955E33B5D17C9F5802CA /* BrainMobileUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BrainMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C01E12EAA85EBF0D94DB255D /* TriggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriggerTests.swift; sourceTree = "<group>"; };
+		C9092B333873FEC94F4BA878 /* BrainControls.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = BrainControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		CA76983E36E0F07A90F26EA9 /* BrainPhone.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BrainPhone.entitlements; sourceTree = "<group>"; };
+		CF6CFEBD2F89E861B56FA9BA /* StartTranscriptionControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartTranscriptionControl.swift; sourceTree = "<group>"; };
 		CFA65D4CD45FF606977E7A78 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = ru.lproj/Localizable.strings; sourceTree = "<group>"; };
 		DA0F94000BC1D0B52C836ACB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DAA9B0C180F2541FE8208F2C /* InboxFolderAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxFolderAccess.swift; sourceTree = "<group>"; };
@@ -232,6 +267,17 @@
 			name = Packages;
 			sourceTree = "<group>";
 		};
+		2FCC7B7B81092B2BD644AC79 /* BrainControls */ = {
+			isa = PBXGroup;
+			children = (
+				3B8C914E3A3003FE556F9FD9 /* BrainControls.swift */,
+				7E345C48CFED5847A30647D1 /* Info.plist */,
+				94186E63B736FCC6500D3BC5 /* Localizable.strings */,
+				B19F34904A89618D2B248467 /* PrivacyInfo.xcprivacy */,
+			);
+			path = BrainControls;
+			sourceTree = "<group>";
+		};
 		36885C440B9307E3FE2B2FA7 /* BrainPhone */ = {
 			isa = PBXGroup;
 			children = (
@@ -283,6 +329,7 @@
 		5DEB779868BCCB2E0B08DDE7 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				C9092B333873FEC94F4BA878 /* BrainControls.appex */,
 				ADD776601C630BF3506EA4C0 /* BrainMobile.app */,
 				42AFFE3AB65F843C46070424 /* BrainMobileRuntimeTests.xctest */,
 				BD46955E33B5D17C9F5802CA /* BrainMobileUITests.xctest */,
@@ -291,6 +338,15 @@
 				FA21B0BC84107AE3AE2D2B74 /* BrainWatchWidget.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		C9867C1C50505B2AF8D64C73 /* brain */ = {
+			isa = PBXGroup;
+			children = (
+				AF2902C44B2483561336D921 /* LICENSE */,
+			);
+			name = brain;
+			path = ..;
 			sourceTree = "<group>";
 		};
 		7D57AA60F2007820F4EA8DEE /* BrainMac */ = {
@@ -320,15 +376,6 @@
 			path = ../TinyASR/.tinyasr/models;
 			sourceTree = "<group>";
 		};
-		C9867C1C50505B2AF8D64C73 /* brain */ = {
-			isa = PBXGroup;
-			children = (
-				AF2902C44B2483561336D921 /* LICENSE */,
-			);
-			name = brain;
-			path = ..;
-			sourceTree = "<group>";
-		};
 		CFE88439DDD8B22087F590D8 /* BrainWatchWidget */ = {
 			isa = PBXGroup;
 			children = (
@@ -352,6 +399,7 @@
 			isa = PBXGroup;
 			children = (
 				C9867C1C50505B2AF8D64C73 /* brain */,
+				2FCC7B7B81092B2BD644AC79 /* BrainControls */,
 				7D57AA60F2007820F4EA8DEE /* BrainMac */,
 				A2F40820C9441FCE8EA310C8 /* BrainMobileRuntimeTests */,
 				1F26EFD38A74CF4695740382 /* BrainMobileUITests */,
@@ -359,6 +407,7 @@
 				18111E6215E7CACDAC1D46FE /* BrainWatch */,
 				E95B6D14FB458D64B035D303 /* BrainWatchUITests */,
 				CFE88439DDD8B22087F590D8 /* BrainWatchWidget */,
+				FD2539A584DDB8F71ABA3350 /* ControlsShared */,
 				5ABC9E7BC34DDF080A0C5491 /* MobileShared */,
 				B3332A0535ECF20E357D421E /* models */,
 				523EE84D17ECCE5948059573 /* Nunito */,
@@ -366,6 +415,15 @@
 				4C3BBCDFD580EB8810110FEC /* WatchShared */,
 				5DEB779868BCCB2E0B08DDE7 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		FD2539A584DDB8F71ABA3350 /* ControlsShared */ = {
+			isa = PBXGroup;
+			children = (
+				CF6CFEBD2F89E861B56FA9BA /* StartTranscriptionControl.swift */,
+				352AF357FE0CA3468481C753 /* StartTranscriptionIntent.swift */,
+			);
+			path = ControlsShared;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -389,6 +447,24 @@
 			productName = BrainMobileRuntimeTests;
 			productReference = 42AFFE3AB65F843C46070424 /* BrainMobileRuntimeTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		87D8D29BE5334DBE91998D54 /* BrainControls */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 041F92433BA10F33A4A93F9B /* Build configuration list for PBXNativeTarget "BrainControls" */;
+			buildPhases = (
+				B6C5D22314E8B285CFE4BD65 /* Sources */,
+				52973B84232DB0FC60F8CE64 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BrainControls;
+			packageProductDependencies = (
+			);
+			productName = BrainControls;
+			productReference = C9092B333873FEC94F4BA878 /* BrainControls.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		9195658215ADB5FF52AC87DE /* BrainWatchWidget */ = {
 			isa = PBXNativeTarget;
@@ -457,11 +533,13 @@
 				1DEBF0A974244B9DC5C9F706 /* Sources */,
 				99691F7543E5442BDF7995F9 /* Resources */,
 				D806F1FF4357A531EB8B922A /* Frameworks */,
+				0944574F26F08D9CE99BE22B /* Embed Foundation Extensions */,
 				37649190F86B6804B1D605CE /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				3F449DE85B04128F76129347 /* PBXTargetDependency */,
 				9B30E0ABF3C1C73154EFD818 /* PBXTargetDependency */,
 			);
 			name = BrainMobile;
@@ -504,6 +582,9 @@
 					298F970C5CCD2DEAF62106A9 = {
 						ProvisioningStyle = Automatic;
 					};
+					87D8D29BE5334DBE91998D54 = {
+						ProvisioningStyle = Automatic;
+					};
 					9195658215ADB5FF52AC87DE = {
 						ProvisioningStyle = Automatic;
 					};
@@ -542,6 +623,7 @@
 			projectRoot = "";
 			targets = (
 				C1B73B6FEB1FEBF33C19023B /* BrainMobile */,
+				87D8D29BE5334DBE91998D54 /* BrainControls */,
 				AD13655EA7F5877A87108DD6 /* BrainWatch */,
 				9195658215ADB5FF52AC87DE /* BrainWatchWidget */,
 				B536AB5A7E3F7C7D083F71DB /* BrainMobileUITests */,
@@ -561,12 +643,21 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		52973B84232DB0FC60F8CE64 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C4CC0853E618043AFA499762 /* Localizable.strings in Resources */,
+				B94A07EE6A00B76D21752EB0 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		99691F7543E5442BDF7995F9 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				F1079EAC64248C2711F81D96 /* Assets.xcassets in Resources */,
-				98584E25CDD8D94428DB44C3 /* LICENSE in Resources */,
+				0EC419ED1DE20BA8EA129AD6 /* LICENSE in Resources */,
 				C5471598E4E6C9327EC9BC14 /* Localizable.strings in Resources */,
 				D22A927AD87D0ABC8F1666F5 /* OFL.txt in Resources */,
 				1AEE7C126AC72BA5BA5DB5FB /* PrivacyInfo.xcprivacy in Resources */,
@@ -582,7 +673,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6E8F70FAF824E23790AC599D /* Assets.xcassets in Resources */,
-				0EC419ED1DE20BA8EA129AD6 /* LICENSE in Resources */,
+				98584E25CDD8D94428DB44C3 /* LICENSE in Resources */,
 				204063C48026A1B8DB3A04C2 /* Localizable.strings in Resources */,
 				13E3CEE6669FF3F923676778 /* OFL.txt in Resources */,
 				CDC3C7A6C57161BDABC0FD46 /* PrivacyInfo.xcprivacy in Resources */,
@@ -617,6 +708,7 @@
 				EAE0636C99AE95CBC5D9CA0D /* MobileRecordingController.swift in Sources */,
 				0DC46E9284176DACB3054206 /* NoteTransfer.swift in Sources */,
 				02FEC122E31ABEFF72B33BB1 /* PhoneWatchBridge.swift in Sources */,
+				75241ACB5FA1CD7DE7BF62F4 /* StartTranscriptionIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -653,6 +745,18 @@
 			files = (
 				3145C4D4173EE8AC3E296115 /* BrainWatchWidget.swift in Sources */,
 				04DD714F048A2267B9F06CE7 /* CaptureStatus.swift in Sources */,
+				D5B419D953536D8A93CE7F3B /* StartTranscriptionControl.swift in Sources */,
+				A8B930AEC1DF70BD0D61FBE6 /* StartTranscriptionIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B6C5D22314E8B285CFE4BD65 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F0A37D474517314DB5C0A3CC /* BrainControls.swift in Sources */,
+				CAAB04005E00DB15EFE71AD5 /* StartTranscriptionControl.swift in Sources */,
+				4032A167791AB8A47D8BFC03 /* StartTranscriptionIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -667,6 +771,7 @@
 				B051AA403FCC1007E3B294EB /* MobileAppIntents.swift in Sources */,
 				CA41A8B82155C336AE3B1C78 /* MobileCrashReporting.swift in Sources */,
 				AA72845E5E3AB29CAAA8815C /* NoteTransfer.swift in Sources */,
+				F164F461CABDB7EAAAEAB6E0 /* StartTranscriptionIntent.swift in Sources */,
 				69A02209206B9A908482E16D /* WatchPhoneBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -678,6 +783,11 @@
 			isa = PBXTargetDependency;
 			target = AD13655EA7F5877A87108DD6 /* BrainWatch */;
 			targetProxy = 9E79A1F988BC76057F142D26 /* PBXContainerItemProxy */;
+		};
+		3F449DE85B04128F76129347 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 87D8D29BE5334DBE91998D54 /* BrainControls */;
+			targetProxy = CC35285EB8127298B505EB3B /* PBXContainerItemProxy */;
 		};
 		6C5D8951C625D16AD63B1340 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -878,7 +988,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 91;
+				CURRENT_PROJECT_VERSION = 92;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -964,7 +1074,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 91;
+				CURRENT_PROJECT_VERSION = 92;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -1010,8 +1120,47 @@
 				PRODUCT_NAME = BrainWatchWidget;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BRAIN_CONTROLS_EXTENSION";
 				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Debug;
+		};
+		B16D380C9B2E159BBCA1919D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BrainControls/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios.controls;
+				PRODUCT_NAME = BrainControls;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BRAIN_CONTROLS_EXTENSION";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B4AC4CD5F5FAE039F4F8F216 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BrainControls/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.brain.ios.controls;
+				PRODUCT_NAME = BrainControls;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BRAIN_CONTROLS_EXTENSION";
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -1033,6 +1182,7 @@
 				PRODUCT_NAME = BrainWatchWidget;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BRAIN_CONTROLS_EXTENSION";
 				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 11.0;
 			};
@@ -1059,6 +1209,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		041F92433BA10F33A4A93F9B /* Build configuration list for PBXNativeTarget "BrainControls" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B4AC4CD5F5FAE039F4F8F216 /* Debug */,
+				B16D380C9B2E159BBCA1919D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		0B54779E56C063AD582EB6D1 /* Build configuration list for PBXNativeTarget "BrainMobileRuntimeTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

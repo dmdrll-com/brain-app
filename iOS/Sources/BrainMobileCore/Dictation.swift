@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 #if os(iOS) || os(macOS)
 import BrainCore
 #endif
@@ -12,6 +13,9 @@ public struct DictationPart: Codable, Sendable, Equatable {
     public let final: Bool
     public let phraseStart: Date?
     public let phraseEnd: Date?
+    // Only set on direct Watch delivery. Never infer a missing prefix from
+    // out-of-order WCSession background deliveries or an older Watch build.
+    fileprivate var firstOutstanding: Bool?
 
     public init(id: UUID, created: Date, index: Int, text: String, final: Bool, phraseStart: Date? = nil, phraseEnd: Date? = nil) {
         self.id = id
@@ -33,6 +37,8 @@ public struct DictationPart: Codable, Sendable, Equatable {
         return "\(stamp.string(from: created)) Watch note \(id.uuidString.lowercased()).md"
     }
 
+    var recoveryFilename: String { "Recovered " + filename }
+
     /// Export only the completed session body, without the delivery receipt.
     public func completedText(in folder: URL) throws -> String? {
         guard final else { return nil }
@@ -49,28 +55,53 @@ public struct DictationPart: Codable, Sendable, Equatable {
     /// Store the receipt inside the same atomic write as the prose. Reject gaps,
     /// a moved file or missing metadata instead of silently starting a second note.
     public func write(in folder: URL) throws {
+        try write(in: folder, recovering: false)
+    }
+
+    private static func checksum(_ content: String) -> String {
+        Data(SHA256.hash(data: Data(content.utf8))).base64EncodedString()
+    }
+
+    private func write(in folder: URL, recovering: Bool) throws {
         guard index >= 0, created.timeIntervalSince1970.isFinite, text.utf8.count < 48000,
               final || !text.isEmpty else { throw CocoaError(.fileWriteUnknown) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var failure: Error?
         var coordination: NSError?
-        NSFileCoordinator().coordinate(writingItemAt: folder.appendingPathComponent(filename), options: [],
+        let target = folder.appendingPathComponent(recovering ? recoveryFilename : filename)
+        NSFileCoordinator().coordinate(writingItemAt: target, options: [],
                                         error: &coordination) { url in
             do {
-                let prefix = "<!-- Brain " + id.uuidString + " "
+                let prefix = (recovering ? "<!-- Brain recovered " : "<!-- Brain ") + id.uuidString + " "
                 let exists = FileManager.default.fileExists(atPath: url.path)
-                var body = "# Watch note\n"
+                let recoveryHeader = "# Recovered Watch note\n\nEarlier text was missing from this Inbox. First available part: "
+                var body = recovering ? recoveryHeader + String(index + 1) : "# Watch note\n"
                 if exists {
+                    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                        throw CocoaError(.fileWriteNoPermission)
+                    }
                     let old = try String(contentsOf: url, encoding: .utf8)
                     guard let start = old.range(of: prefix, options: .backwards),
                           let end = old[start.upperBound...].range(of: " -->"),
-                          let last = Int(old[start.upperBound..<end.lowerBound]) else {
+                          let last = Int(old[start.upperBound..<end.lowerBound].prefix(while: { $0 != " " })) else {
                         throw CocoaError(.fileReadCorruptFile)
                     }
+                    let receipt = old[start.upperBound..<end.lowerBound]
+                    if recovering {
+                        let digest = Self.checksum(String(old[..<start.upperBound]) + String(last))
+                        guard receipt == "\(last) \(digest)",
+                              old.hasPrefix(recoveryHeader),
+                              let first = Int(old.dropFirst(recoveryHeader.count).prefix(while: \.isNumber)),
+                              first > 0, first <= index + 1,
+                              old[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                    } else if receipt != String(last) { throw CocoaError(.fileReadCorruptFile) }
                     if last >= index { return }
                     guard last == index - 1 else { throw CocoaError(.fileWriteUnknown) }
                     body = String(old[..<start.lowerBound]) + String(old[end.upperBound...])
-                } else if index != 0 { throw CocoaError(.fileNoSuchFile) }
+                } else if index != 0 && !recovering { throw CocoaError(.fileNoSuchFile) }
                 while body.last == "\n" { body.removeLast() }
                 if !text.isEmpty {
                     body += "\n\n"
@@ -84,7 +115,9 @@ public struct DictationPart: Codable, Sendable, Equatable {
                     body += text
                 }
                 if final { body += "\n\n*Telegram TinyASR · Apple Watch · Text only*" }
-                body += "\n\n" + prefix + String(index) + " -->\n"
+                body += "\n\n" + prefix + String(index)
+                if recovering { body += " " + Self.checksum(body) }
+                body += " -->\n"
                 try Data(body.utf8).write(to: url, options: exists ? .atomic : .withoutOverwriting)
             #if BRAIN_SYNC_LAB
                 LabPublication.emit(id, created, "watch", body, part: index)
@@ -123,6 +156,19 @@ public struct DictationQueue: Sendable {
         guard FileManager.default.fileExists(atPath: root.path) else { return [] }
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "part" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    public func directPayload(for file: URL, pending files: [URL]) throws -> Data {
+        let original = try Data(contentsOf: file)
+        var part = try JSONDecoder().decode(DictationPart.self, from: original)
+        guard file.deletingPathExtension().lastPathComponent == part.key else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard part.index > 0,
+              files.first(where: { $0.lastPathComponent.hasPrefix(part.id.uuidString + "-") }) == file
+        else { return original }
+        part.firstOutstanding = true
+        return try JSONEncoder().encode(part)
     }
 
     public func acknowledge(_ key: String) throws {
@@ -192,11 +238,25 @@ public enum DictationReceipt: UInt8, Sendable {
 extension DictationPart {
     /// Called on the serial phone writer, with the selected folder's scope active.
     /// Only the original Watch text can enter a previously authorized Drive queue.
-    public func saveOnPhone(in inbox: URL?, copies: DriveTranscriptCopies) -> (receipt: DictationReceipt, staged: Bool) {
+    public func saveOnPhone(in inbox: URL?, copies: DriveTranscriptCopies, direct: Bool = false) -> (receipt: DictationReceipt, staged: Bool) {
         let local: DictationReceipt
         if let inbox {
             do {
-                try write(in: inbox)
+                if direct && firstOutstanding == true && index > 0 && index < 1_000_000_000_000 {
+                    // Watch already received acknowledgements for all earlier parts.
+                    // Never replace the missing original with a truncated transcript.
+                    let recovery = inbox.appendingPathComponent(recoveryFilename)
+                    if FileManager.default.fileExists(atPath: recovery.path) {
+                        try write(in: inbox, recovering: true)
+                    } else {
+                        do { try write(in: inbox) }
+                        catch let error as CocoaError where error.code == .fileNoSuchFile {
+                            try write(in: inbox, recovering: true)
+                        }
+                    }
+                } else {
+                    try write(in: inbox)
+                }
                 local = .saved
             } catch { local = .failure(error) }
         } else {

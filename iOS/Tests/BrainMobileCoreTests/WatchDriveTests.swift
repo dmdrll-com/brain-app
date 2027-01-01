@@ -162,3 +162,67 @@ private struct WatchDriveTest {
     let staged = try FileManager.default.contentsOfDirectory(atPath: folder.path)
     #expect(staged.filter { $0.hasSuffix(".watch") }.count == 2)
 }
+
+@Test func watchRecoversOnlyConfirmedMissingPrefixAndReplaysWithoutDuplicates() throws {
+    let t = WatchDriveTest()
+    defer { t.cleanup() }
+    try t.prepare()
+    let queue = DictationQueue(root: t.root.appending(path: "Watch"))
+    let initial = t.root.appending(path: "Original")
+    let date = Date()
+    let id = UUID()
+    func part(_ i: Int) -> DictationPart {
+        DictationPart(id: id, created: date, index: i, text: "Synthetic phrase \(i).", final: i == 129,
+                      phraseStart: date, phraseEnd: date.addingTimeInterval(2))
+    }
+    for i in 0...2 { try part(i).write(in: initial) }
+    let original = initial.appending(path: part(0).filename)
+    let before = try Data(contentsOf: original)
+    for i in 3...129 { try queue.save(part(i), sealed: true) }
+    let files = try queue.pending()
+    #expect(files.count == 127)
+    func direct(_ file: URL, _ pending: [URL]) throws -> DictationPart {
+        try JSONDecoder().decode(DictationPart.self, from: queue.directPayload(for: file, pending: pending))
+    }
+    let copies = t.copies
+    // No marker on old Watch builds, background retries or a skipped first part.
+    #expect(part(3).saveOnPhone(in: t.inbox, copies: copies, direct: true).receipt == .previousPartMissing)
+    let background = try direct(files[0], files)
+    #expect(background.saveOnPhone(in: t.inbox, copies: copies).receipt == .previousPartMissing)
+    let later = try direct(files[1], files)
+    #expect(later.saveOnPhone(in: t.inbox, copies: copies, direct: true).receipt == .previousPartMissing)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: t.inbox.path).isEmpty)
+    for file in files {
+        let pending = try queue.pending()
+        let item = try direct(file, pending)
+        let outcome = item.saveOnPhone(in: t.inbox, copies: copies, direct: true)
+        try #require(outcome.receipt == .saved)
+        #expect(!outcome.staged)
+        if item.index == 3 || item.final {
+            #expect(item.saveOnPhone(in: t.inbox, copies: copies, direct: true).receipt == .saved)
+        }
+        try queue.acknowledge(item.key)
+    }
+    #expect(try queue.pending().isEmpty)
+    #expect(try Data(contentsOf: original) == before)
+    let names = try FileManager.default.contentsOfDirectory(atPath: t.inbox.path)
+    try #require(names.count == 1)
+    #expect(names[0].hasPrefix("Recovered "))
+    let url = t.inbox.appending(path: names[0])
+    let contents = try String(contentsOf: url, encoding: .utf8)
+    #expect(contents.contains("First available part: 4"))
+    #expect(contents.components(separatedBy: "Synthetic phrase ").count == 128)
+    #expect(contents.contains("Synthetic phrase 129."))
+    #expect(contents.contains(" UTC] "))
+    #expect(!contents.contains("Synthetic phrase 0."))
+    let edited = contents.replacingOccurrences(of: "Synthetic phrase 3.", with: "Edited.")
+    try Data(edited.utf8).write(to: url)
+    try queue.save(part(129), sealed: true)
+    let retry = try direct(files[126], queue.pending())
+    #expect(retry.saveOnPhone(in: t.inbox, copies: copies, direct: true).receipt == .noteChanged)
+    #expect(try String(contentsOf: url, encoding: .utf8) == edited)
+    try Data("User note".utf8).write(to: url)
+    #expect(retry.saveOnPhone(in: t.inbox, copies: copies, direct: true).receipt == .noteChanged)
+    #expect(try String(contentsOf: url, encoding: .utf8) == "User note")
+    #expect(try queue.pending().count == 1)
+}
