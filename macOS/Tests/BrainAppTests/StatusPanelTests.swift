@@ -92,8 +92,6 @@ struct StatusPanelTests {
         try await settle {
             button.window?.isVisible == true && button.window?.screen != nil && (button.window?.frame.height ?? 0) > 0
         }
-        let anchorWindow = try #require(button.window)
-        let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
         for _ in 0..<3 {
             button.performClick(nil)
             try await settle { popover.isShown }
@@ -101,6 +99,9 @@ struct StatusPanelTests {
             let view = try #require(popover.contentViewController?.view)
             view.layoutSubtreeIfNeeded()
             let window = try #require(view.window)
+            // AppKit may reposition the menu item between presentations.
+            let anchorWindow = try #require(button.window)
+            let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
             #expect(window.isVisible)
             #expect(window.frame.minX <= anchor.midX && anchor.midX <= window.frame.maxX)
             #expect(window.frame.midY < anchor.minY)
