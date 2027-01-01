@@ -22,23 +22,43 @@ final class TriggerTests: XCTestCase {
         link.tap()
         let title = app.navigationBars["Brain MCP"]
         XCTAssertTrue(title.waitForExistence(timeout: 6))
-        for label in ["ChatGPT Plugin", "Claude Connector"] {
-            let destination = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-            XCTAssertTrue(destination.waitForExistence(timeout: 5))
-            XCTAssertTrue(destination.isEnabled)
+        let signIn = app.buttons["Sign in to Brain MCP"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 5))
+        XCTAssertTrue(signIn.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "Sign in to Brain MCP").count, 1)
+        XCTAssertFalse(app.buttons["Create Pairing Code"].exists)
+        XCTAssertFalse(app.buttons["Connect Google Drive…"].exists)
+        XCTAssertFalse(app.buttons["Delete Brain MCP Data"].exists)
+        XCTAssertFalse(app.buttons["Restore Purchases"].exists)
+        signIn.tap()
+        for label in ["Sign in with Apple", "Sign in with Google"] {
+            XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.buttons[label].isEnabled)
         }
+        // Recent iOS versions dismiss this popover by tapping outside it.
+        if app.buttons["Cancel"].exists {
+            app.buttons["Cancel"].tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        }
+        XCTAssertTrue(app.buttons["Sign in with Google"].waitForNonExistence(timeout: 4))
+        XCTAssertTrue(signIn.waitForExistence(timeout: 3))
+        app.buttons["Subscription"].firstMatch.tap()
         for period in ["Brain MCP Monthly","Brain MCP Yearly"] {
             let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", period)).firstMatch
             XCTAssertTrue(plan.waitForExistence(timeout: 10))
             XCTAssertTrue(plan.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         }
-        XCTAssertTrue(app.buttons["Connect Google Drive…"].exists)
         let restore = app.buttons["Restore Purchases"]
         if !restore.isHittable { app.swipeUp() }
         XCTAssertTrue(restore.isHittable)
-        let plugins = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Open ChatGPT Plugins")).firstMatch
-        if !plugins.isHittable { app.swipeUp() }
-        XCTAssertTrue(plugins.isHittable)
+        app.buttons["Subscription"].firstMatch.tap()
+        app.buttons["Setup help"].firstMatch.tap()
+        for label in ["ChatGPT Plugin", "Claude Connector"] {
+            let destination = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+            XCTAssertTrue(destination.waitForExistence(timeout: 5))
+            XCTAssertTrue(destination.isEnabled)
+        }
         XCTAssertFalse(title.waitForNonExistence(timeout: 2))
         title.buttons.firstMatch.tap()
         XCTAssertTrue(link.waitForExistence(timeout: 4))
@@ -50,6 +70,9 @@ final class TriggerTests: XCTestCase {
         capture.name = "Brain MCP plans"
         add(capture)
         title.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Connect Google Drive…"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons.matching(identifier: "Connect Google Drive…").count, 1)
+        app.buttons["Other export options"].firstMatch.tap()
         let journal = app.buttons["Choose Watch Journal…"]
         for _ in 0..<3 where !journal.exists || !journal.isHittable { app.swipeUp() }
         XCTAssertTrue(journal.exists)

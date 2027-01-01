@@ -61,10 +61,11 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     @Published var products: [Product] = []
     @Published var status = ""
-    @Published var code = ""
     @Published var active = false
     @Published var busy = false
-    @Published private(set) var loginOptions: [String] = []
+    @Published private(set) var chatConnected = false
+    let loginOptions = ["apple", "google"]
+    private static let signedIn = "brain.mcp.hasIdentity"
     @Published private(set) var linked: [String] = []
     var isTestFlightAccount: Bool { sandbox }
     @Published var connected = UserDefaults.standard.double(forKey: enabled) > 0
@@ -75,7 +76,6 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func stopLocal() {
         generation += 1
         nextAttempt?.cancel()
-        code = ""
         UserDefaults.standard.removeObject(forKey: Self.enabled)
         queue = []
         connected = false
@@ -129,7 +129,8 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         UserDefaults.standard.set(test,forKey:Self.sandboxKey)
         guard let paid = reply["active"] as? Bool else { throw TriggerFailure() }
         active = paid
-        if paid { await loadIdentity() }
+        await loadIdentity()
+        if reply["enabled"] as? Bool == false { stopLocal() }
         UserDefaults.standard.removeObject(forKey: Self.deleted)
         if !paid { queue = [] }
         await tx.finish()
@@ -140,6 +141,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         busy = true
         defer { busy = false }
         do {
+            if UserDefaults.standard.bool(forKey: Self.signedIn) { await loadIdentity() }
             if restore { try await AppStore.sync() }
             if !restore && UserDefaults.standard.bool(forKey: Self.deleted) {
                 status = "Brain MCP data deleted. Use Restore Purchases to reconnect."
@@ -148,7 +150,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             products = try await Product.products(for: Self.ids).sorted { $0.price < $1.price }
             for await result in StoreKit.Transaction.currentEntitlements where Self.ids.contains(result.unsafePayloadValue.productID) {
                 try await verify(result)
-                status = active ? "Subscription active" : "Subscription inactive"
+                status = active ? "" : "Subscription inactive"
                 return
             }
             active = false
@@ -169,27 +171,56 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         } catch { status = "Purchase not verified. Try Restore Purchases." }
     }
     private func loadIdentity() async {
-        let result = try? await post("identity/status", Data("{}".utf8))
-        loginOptions = (result?["available"] as? [String] ?? []).filter { ["apple", "google"].contains($0) }
-        linked = result?["linked"] as? [String] ?? []
+        guard let result = try? await post("identity/status", Data("{}".utf8)),
+              let providers = result["linked"] as? [String] else { return }
+        chatConnected = result["chatConnected"] as? Bool == true
+        linked = loginOptions.filter(providers.contains)
+        UserDefaults.standard.set(!linked.isEmpty, forKey: Self.signedIn)
+    }
+
+    // Before a purchase there is no subscription transaction to select the realm.
+    private func chooseLoginEnvironment() async throws {
+        guard !active else { return }
+        let test: Bool
+        #if DEBUG
+        test = true
+        #else
+        guard case let .verified(app) = try await AppTransaction.shared else { throw TriggerFailure() }
+        test = app.environment == .sandbox
+        #endif
+        if sandbox != test {
+            stopLocal()
+            linked = []
+            chatConnected = false
+            UserDefaults.standard.set(test, forKey: Self.sandboxKey)
+        }
     }
 
     func signIn(_ provider: String) async {
-        guard active, !busy, loginOptions.contains(provider) else { return }
+        guard !busy, loginOptions.contains(provider), !linked.contains(provider) else { return }
         busy = true
         defer { busy = false }
         do {
+            try await chooseLoginEnvironment()
             let state = try DriveOAuth.random(), verifier = try DriveOAuth.random()
             let challenge = DriveOAuth.base64(Data(SHA256.hash(data: Data(verifier.utf8))))
             let result = try await post("identity/start", JSONEncoder().encode([
                 "provider": provider, "state": state, "challenge": challenge
             ]))
             guard let ticket = result["ticket"] as? String else { throw TriggerFailure() }
-            let reply = try await DriveLogin().signInToBrain(ticket: ticket, state: state)
+            let reply: String
+            do { reply = try await DriveLogin().signInToBrain(ticket: ticket, state: state) }
+            catch {
+                status = "Sign-in did not return to Brain. Please try again."
+                return
+            }
             let finish = try await post("identity/finish", JSONEncoder().encode(["code": reply, "verifier": verifier]))
             guard finish["provider"] as? String == provider else { throw TriggerFailure() }
+            linked.append(provider)
+            UserDefaults.standard.set(true, forKey: Self.signedIn)
+            UserDefaults.standard.removeObject(forKey: Self.deleted)
             await loadIdentity()
-            status = "Signed in. Allow alerts separately to connect ChatGPT."
+            status = ""
         } catch { status = "Could not sign in to Brain MCP. Try again with the same account." }
     }
 
@@ -201,31 +232,23 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         do {
             _ = try await post("identity/logout", Data("{}".utf8))
             linked = []
+            chatConnected = false
+            UserDefaults.standard.removeObject(forKey: Self.signedIn)
             status = "Signed out. Drive export is unchanged."
         } catch { status = "Alerts stopped here. Retry sign out to revoke access on the server." }
     }
 
-    func pair() async {
-        guard !busy, active, DriveTranscriptCopies.verifiedMode else { return }
+    func enableAlerts() async {
+        guard !busy, active, !linked.isEmpty, DriveTranscriptCopies.verifiedMode else { return }
         busy = true
         defer { busy = false }
         do {
-            let useCode = linked.isEmpty
-            let reply = try await post(useCode ? "pair" : "identity/enable", JSONEncoder().encode(["consent":true]))
-            let value = reply["code"] as? String ?? ""
-            guard useCode ? !value.isEmpty : reply["enabled"] as? Bool == true else { throw TriggerFailure() }
-            code = value
+            let reply = try await post("identity/enable", JSONEncoder().encode(["consent":true]))
+            guard reply["enabled"] as? Bool == true else { throw TriggerFailure() }
+            if !connected { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.enabled) }
             connected = true
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.enabled)
-            if !useCode {
-                status = "Alerts enabled. Sign in to Brain in ChatGPT and ask Dot to monitor new transcripts and updates."
-                return
-            }
-            Task {
-                try? await Task.sleep(for: .seconds(300))
-                if code == value { code = "" }
-            }
-        } catch { status = "Could not create a pairing code." }
+            status = ""
+        } catch { status = "Could not enable alerts. Check your sign-in and subscription." }
     }
     func disconnect(delete: Bool = false) async {
         guard !busy else { return }
@@ -237,12 +260,14 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 _ = try await post("delete", JSONEncoder().encode(["confirm":true]))
                 UserDefaults.standard.set(true, forKey: Self.deleted)
                 linked = []
+                UserDefaults.standard.removeObject(forKey: Self.signedIn)
                 products = []
                 active = false
             } else {
                 _ = try await post("disconnect", Data("{}".utf8))
             }
             connected = false
+            chatConnected = false
             status = delete ? "Brain MCP data deleted. Manage your subscription separately." : "Disconnected. Manage your subscription separately."
         } catch { status = "Local alerts stopped. Retry disconnect to revoke server access." }
     }
@@ -285,86 +310,94 @@ struct BrainTriggerView: View {
     @State private var consent = false
     @State private var deleting = false
     @State private var loggingOut = false
+    @State private var choosingProvider = false
     var body: some View {
         Form {
-            Section("Read transcripts in Google Drive") {
-                Text("Connect the same Google Drive account you use in Brain. Reading files on request is free in Brain.")
-                Link("ChatGPT Plugin", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
-                Link("Claude Connector", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)
-            }
-            Section("Automatic alerts for ChatGPT") {
-                Text("Brain sends an alert after Google Drive confirms each update. Watch sends phrases through iPhone. iPhone and Mac send one update after Stop.")
-                if !driveReady {
-                    Text("Connect Brain to Google Drive to enable alerts.")
-                    if drivePath.isEmpty { DriveLoginButton(reconnecting:false) }
-                }
-                if !model.active {
-                    ForEach(model.products, id: \.id) { product in
-                        let monthly = product.id.hasSuffix(".monthly")
-                        let plan = monthly ? "Brain MCP Monthly" : "Brain MCP Yearly"
-                        Button(plan + " · " + product.displayPrice + (monthly ? " / month" : " / year")) {
-                            Task { await model.purchase(product) }
+            Section("Brain MCP account") {
+                if model.linked.isEmpty {
+                    Button("Sign in to Brain MCP") { choosingProvider = true }
+                        .confirmationDialog("Sign in to Brain MCP", isPresented: $choosingProvider) {
+                            Button("Sign in with Apple") { Task { await model.signIn("apple") } }
+                            Button("Sign in with Google") { Task { await model.signIn("google") } }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("Use the same account as in ChatGPT.")
+                        }
+                } else {
+                    Label("Signed in with " + model.linked.map { $0 == "apple" ? "Apple" : "Google" }.joined(separator: ", "),
+                          systemImage: "checkmark.circle")
+                    if model.chatConnected {
+                        Label("ChatGPT connected", systemImage: "checkmark.circle")
+                    } else {
+                        Link("Connect ChatGPT", destination: URL(string:"https://chatgpt.com/plugins")!)
+                        if model.isTestFlightAccount {
+                            Text("Select I use TestFlight in ChatGPT.").font(.footnote)
                         }
                     }
-                    Text("Renews automatically until canceled. Buying a plan does not connect an assistant.").font(.footnote)
                 }
-                Button("Restore Purchases") { Task { await model.refresh(restore: true) } }
-                Link("Manage Subscription", destination: URL(string:"https://apps.apple.com/account/subscriptions")!)
                 if !model.status.isEmpty { Text(model.status).font(.footnote) }
             }
             .disabled(model.busy)
-            if model.active && (!model.loginOptions.isEmpty || !model.linked.isEmpty) {
-                Section("Brain MCP account") {
-                    Text("Use the same account when you connect Brain in ChatGPT. Signing in does not share files.")
-                    ForEach(model.loginOptions, id: \.self) { provider in
-                        let label = provider == "apple" ? "Apple" : "Google"
-                        if model.linked.contains(provider) {
-                            Label("Signed in with " + label, systemImage: "checkmark.circle")
-                        } else {
-                            Button("Sign in with " + label) { Task { await model.signIn(provider) } }
-                        }
-                    }
-                    if !model.linked.isEmpty {
-                        Button("Sign Out of Brain MCP", role: .destructive) { loggingOut = true }
-                            .confirmationDialog("Unlink sign-ins and disconnect ChatGPT on all devices? Drive files and your subscription stay in place.", isPresented: $loggingOut, titleVisibility: .visible) {
-                                Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
-                            }
-                    }
-                }.disabled(model.busy)
-            }
-            Section("Connect Brain MCP to ChatGPT") {
-                Text("In ChatGPT Plugins, choose + → Add custom MCP server. Use the address below and select OAuth. Sign in or enter a pairing code only on brain.dmdrll.com.")
-                Text(verbatim: "https://brain.dmdrll.com/mcp")
-                    .font(.callout.monospaced()).textSelection(.enabled)
-                Link("Open ChatGPT Plugins", destination: URL(string:"https://chatgpt.com/plugins")!)
-                if model.active && driveReady {
-                    if !model.linked.isEmpty && model.isTestFlightAccount {
-                        Text("Select I use TestFlight when signing in from ChatGPT.")
-                    }
-                    Button(model.linked.isEmpty ? "Create Pairing Code" : "Enable Transcript Alerts") { consent = true }
-                    if !model.code.isEmpty {
-                        Text(model.code).font(.body.monospaced()).textSelection(.enabled).privacySensitive()
-                        Text("Enter this code only on the Brain page opened from ChatGPT within five minutes. Connect the same Google Drive account to ChatGPT and request transcript alerts.").font(.footnote)
+            Section("Transcript alerts") {
+                if !driveReady {
+                    Text("Connect Google Drive in Settings to enable alerts.").font(.footnote)
+                } else if !model.linked.isEmpty && model.active {
+                    if model.connected {
+                        Label("Alerts enabled", systemImage: "checkmark.circle")
+                    } else {
+                        Button("Enable Transcript Alerts") { consent = true }
                     }
                 }
-                if model.connected { Button("Disconnect All Assistants", role: .destructive) { Task { await model.disconnect() } } }
+                Text("Notify ChatGPT after Google Drive confirms a new transcript or update.").font(.footnote)
+                DisclosureGroup(model.active ? "Subscription active" : "Subscription") {
+                    if !model.active {
+                        ForEach(model.products, id: \.id) { product in
+                            let monthly = product.id.hasSuffix(".monthly")
+                            let plan = monthly ? "Brain MCP Monthly" : "Brain MCP Yearly"
+                            Button(plan + " · " + product.displayPrice + (monthly ? " / month" : " / year")) {
+                                Task { await model.purchase(product) }
+                            }
+                        }
+                        Text("Renews automatically until canceled. Buying a plan does not connect an assistant.").font(.footnote)
+                    }
+                    Button("Restore Purchases") { Task { await model.refresh(restore: true) } }
+                    Link("Manage Subscription", destination: URL(string:"https://apps.apple.com/account/subscriptions")!)
+                    Link("Privacy", destination: URL(string:"https://brain.dmdrll.com/privacy")!)
+                    Link("Terms of Use", destination: URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                }
             }
             .disabled(model.busy)
             Section {
-                Button("Delete Brain MCP Data", role: .destructive) { deleting = true }
-                    .disabled(model.busy)
-                    .confirmationDialog("Delete sign-in links, pairing, alert and billing records from Brain? This does not cancel your App Store subscription or delete Drive files. Restoring purchases can recreate billing records.", isPresented: $deleting, titleVisibility: .visible) {
-                        Button("Delete Brain MCP Data", role: .destructive) { Task { await model.disconnect(delete: true) } }
+                DisclosureGroup("Setup help") {
+                    Text("Ask Dot to monitor new transcripts and updates. To read files, connect the same Drive account to your assistant.")
+                    Link("ChatGPT Plugin", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
+                    Link("Claude Connector", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)
+                    Text("For manual setup in ChatGPT Plugins, add a custom MCP server with OAuth.")
+                    Text(verbatim: "https://brain.dmdrll.com/mcp").font(.callout.monospaced()).textSelection(.enabled)
+                }
+                DisclosureGroup("Account controls") {
+                    if !model.linked.isEmpty {
+                        Button("Sign Out of Brain MCP", role: .destructive) { loggingOut = true }
+                            .confirmationDialog("Sign out and disconnect ChatGPT on all devices? Drive files and your subscription stay in place.", isPresented: $loggingOut, titleVisibility: .visible) {
+                                Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+                            }
                     }
-                Link("Privacy", destination: URL(string:"https://brain.dmdrll.com/privacy")!)
-                Link("Terms of Use", destination: URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                    if model.connected || model.chatConnected {
+                        Button("Disconnect All Assistants", role: .destructive) { Task { await model.disconnect() } }
+                    }
+                    Button("Delete Brain MCP Data", role: .destructive) { deleting = true }
+                        .confirmationDialog("Delete sign-in links, alert and billing records from Brain? This does not cancel your App Store subscription or delete Drive files. Restoring purchases can recreate billing records.", isPresented: $deleting, titleVisibility: .visible) {
+                            Button("Delete Brain MCP Data", role: .destructive) { Task { await model.disconnect(delete: true) } }
+                        }
+                }
+                .disabled(model.busy)
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Brain MCP")
         .task { await model.refresh() }
         .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new sessions on this device and its paired Watch? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
-            Button("Allow Transcript Alerts") { Task { await model.pair() } }
+            Button("Allow Transcript Alerts") { Task { await model.enableAlerts() } }
         }
     }
 }

@@ -27,7 +27,15 @@ struct DriveLoginTests {
             return true
         }
         #expect(code == "ok")
+        let ticket = "tf." + String(repeating: "A", count: 43)
+        let webReturn = try #require(URL(string: scheme + ":/oauthredirect?state=fixture&code=" + ticket + "#"))
+        let result = try await DriveLogin.authorizationCode(state:"fixture", scheme:scheme) { complete in
+            complete(webReturn, nil)
+            return true
+        }
+        #expect(result == ticket)
         for (expected, wrong) in [(scheme, Self.redirect), (DriveOAuth.scheme, url.absoluteString),
+                                  (scheme, scheme + "://other.example/oauthredirect?state=fixture&code=ok"),
                                   (scheme, url.absoluteString + "#error")] {
             await #expect(throws: DriveFailure.self) {
                 try await DriveLogin.authorizationCode(state:"fixture", scheme:expected) { complete in

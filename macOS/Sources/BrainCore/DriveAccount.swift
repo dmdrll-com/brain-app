@@ -138,8 +138,11 @@ enum DriveOAuth {
                     defer { value = nil }
                     return value
                 }) else { return }
-                guard error == nil, let callback, callback.scheme == scheme, callback.fragment == nil,
-                      callback.host == nil, callback.path == "/oauthredirect",
+                // Web authentication may return an empty fragment or empty host.
+                // Retain the exact scheme, path, state and single-use code checks.
+                guard error == nil, let callback, callback.scheme == scheme, (callback.fragment ?? "").isEmpty,
+                      (callback.host ?? "").isEmpty, callback.user == nil, callback.password == nil,
+                      callback.port == nil, callback.path == "/oauthredirect",
                       let items = URLComponents(url:callback,resolvingAgainstBaseURL:false)?.queryItems,
                       items.filter({ $0.name == "state" }).map(\.value) == [state],
                       !items.contains(where: { $0.name == "error" }),

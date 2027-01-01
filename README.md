@@ -90,15 +90,14 @@ official Google Drive integration for each assistant. These links let users set
 up reading on request. Automatic alerts require a separate ChatGPT connection
 to `https://brain.dmdrll.com/mcp` and explicit consent. In [ChatGPT Plugins](https://chatgpt.com/plugins),
 choose **+ → Add custom MCP server** if your account supports it. Use the
-address above and OAuth. Enter a pairing code only on `brain.dmdrll.com`.
+address above and OAuth.
 
-On each sending device, open **Brain MCP**, use a subscription or
-Restore Purchases and explicitly allow alerts. If account sign-in is
-available, choose Apple or Google, then enable alerts separately and use
-the same account on the Brain authorization page opened by ChatGPT.
-Check **I use TestFlight** there for sandbox builds. Otherwise use the
-one-time pairing code. For Apple Watch, do this on
-iPhone. TestFlight purchases use Apple's sandbox. The trigger sends the session UUID, part number and final flag. Audio,
+Sign in with Apple or Google in **Brain MCP** and ChatGPT in either order.
+Sign-in is independent of
+Google Drive and does not start alerts. To enable automatic alerts, connect
+Drive directly, verify your subscription, and choose **Enable Transcript Alerts**.
+Sign in with the same provider and account in ChatGPT. Check **I use TestFlight**
+there for sandbox builds. For Apple Watch, do this on iPhone. TestFlight purchases use Apple's sandbox. The trigger sends the session UUID, part number and final flag. Audio,
 text and Google Drive credentials never go to the trigger service.
 
 Connect the same Google Drive account to ChatGPT separately. An example

@@ -354,42 +354,41 @@ public struct DriveExportSection: View {
     public init() {}
     public var body: some View {
         Section("Google Drive") {
-            if path.isEmpty || DriveTranscriptCopies.verifiedMode {
-                Text("Connect Google to save new transcripts in a private Brain folder and verify each upload. Brain can access only files it creates or you explicitly open with it. No audio is sent.")
-                    .font(.caption).foregroundStyle(.secondary)
-                DriveLoginButton(reconnecting: !path.isEmpty)
-                #if os(iOS)
-                NavigationLink("Brain MCP") { BrainTriggerView() }
-                #else
-                Button("Brain MCP") { showTrigger = true }
-                #endif
-            }
             if path.isEmpty {
-                Text("Alternatively, save copies through a file provider. Folder and journal exports do not send alerts.")
-                    .font(.caption).foregroundStyle(.secondary)
-                #if os(macOS)
-                Text("Save one .txt per completed transcript with Google Drive for desktop.").font(.caption)
-                #else
-                Text("A folder saves one file per session. Watch phrases are added as they reach iPhone, before you tap Stop. iPhone notes are saved on completion.").font(.caption)
-                #endif
-                Button("Choose Google Drive Folder…") { journal = false; picking = true }
-                #if os(iOS)
-                Text("For a single link in Dot, choose the Brain Watch template or an empty, writable .txt in Drive. All new Watch sessions will append to that file. Leave it unedited. This option skips iPhone notes.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Choose Watch Journal…") { journal = true; picking = true }
-                #endif
+                DriveLoginButton(reconnecting: false)
+                Text("Save transcripts in your private Brain folder. Only text is uploaded.").font(.caption)
+                DisclosureGroup("Other export options") {
+                    Button("Choose Google Drive Folder…") { journal = false; picking = true }
+                    #if os(iOS)
+                    Button("Choose Watch Journal…") { journal = true; picking = true }
+                    Text("A journal appends Watch phrases to one text file and skips iPhone notes.").font(.caption)
+                    #endif
+                    Text("Folder and journal exports cannot trigger alerts.").font(.caption)
+                }
             } else {
-                Text(path).font(.caption).textSelection(.enabled)
-                if !DriveTranscriptCopies.verifiedMode {
-                    Text("This file provider cannot confirm uploads. To use Brain MCP, finish pending copies, stop saving copies and connect Google Drive directly. Existing files stay in place.")
-                        .font(.caption).foregroundStyle(.secondary)
+                if DriveTranscriptCopies.verifiedMode {
+                    if status.hasPrefix("Reconnect Google Drive") {
+                        DriveLoginButton(reconnecting: true)
+                    } else {
+                        Label("Google Drive connected", systemImage: "checkmark.circle")
+                    }
+                } else {
+                    Text("Folder export only. Stop saving copies to switch to verified Drive uploads.").font(.caption)
                 }
                 Text(status).font(.caption).foregroundStyle(.secondary)
-                Button("Retry Pending Copies") { Task { await DriveTranscriptCopies.shared.retry() } }
-                Button("Stop Saving Copies", role: .destructive) { confirm = true }
+                DisclosureGroup("Drive options") {
+                    Text(path).font(.caption).textSelection(.enabled)
+                    Button("Retry Pending Copies") { Task { await DriveTranscriptCopies.shared.retry() } }
+                    Button("Stop Saving Copies", role: .destructive) { confirm = true }
+                }
             }
-            Text("To read copies in Dot, connect the same Google Drive account to ChatGPT. Ask Dot to read these files as reference material.")
-                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            #if os(iOS)
+            NavigationLink("Brain MCP") { BrainTriggerView() }
+            #else
+            Button("Brain MCP") { showTrigger = true }
+            #endif
         }
         #if os(macOS)
         .sheet(isPresented:$showTrigger) {
