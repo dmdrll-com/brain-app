@@ -3,14 +3,12 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A device-local destination. The file provider handles upload and account access.
+/// A device-local destination. Only the direct Drive API mode confirms cloud delivery.
 public actor DriveTranscriptCopies {
     public static let shared = DriveTranscriptCopies()
     private static let destinationKey = "BrainDriveDestination.v1"
     public static var enabled: Bool { UserDefaults.standard.data(forKey: destinationKey) != nil }
-    public static var liveWatch: Bool { shared.destination?.watchMode != nil }
-    private var didSave: (@Sendable (DriveWatchUpdate) -> Void)?
-    public func onWatchWrite(_ action: @escaping @Sendable (DriveWatchUpdate) -> Void) { didSave = action }
+    public static var verifiedMode: Bool { shared.destination?.cloud != nil }
     static let statusKey = "BrainDriveStatus.v1"
     static let pathKey = "BrainDrivePath.v1"
 
@@ -20,6 +18,7 @@ public actor DriveTranscriptCopies {
         let id: UUID
         // Missing on earlier, completed-only folder grants.
         let watchMode: WatchMode?
+        var cloud: String? = nil
     }
     public enum WatchMode: String, Codable, Sendable { case sessions, journal }
     private nonisolated let suite: String?
@@ -29,7 +28,11 @@ public actor DriveTranscriptCopies {
     private nonisolated let root: URL
     private nonisolated let staging = NSLock()
 
-    init(root: URL? = nil, suite: String? = nil) {
+    init(root: URL? = nil, suite: String? = nil,
+         alert: @escaping @Sendable (DriveWatchUpdate) async -> Void = { update in
+             await BrainTrigger.shared.saved(update)
+         }) {
+        self.alert = alert
         self.suite = suite
         self.root = root ?? URL.applicationSupportDirectory.appending(path: "BrainDrivePending")
     }
@@ -40,6 +43,142 @@ public actor DriveTranscriptCopies {
     }
 
     private nonisolated func status(_ text: String) { defaults.set(text, forKey: Self.statusKey) }
+
+
+    private var remote: DriveRemote?
+    private var draining = false
+    private var rescan = false
+    private var timer: Task<Void,Never>?
+    private var retryDelay = 5
+    private let alert: @Sendable (DriveWatchUpdate) async -> Void
+
+    func connect(tokens: DriveOAuth.Tokens) async throws {
+        let previous = destination
+        guard previous == nil || previous?.cloud != nil, let refresh = tokens.refresh_token else { throw DriveFailure.signIn }
+        let id = previous?.id ?? UUID()
+        let api = DriveRemote(id:id,tokens:tokens)
+        let cloud = try await api.folder(existing:previous?.cloud)
+        guard destination?.id == previous?.id else { throw DriveFailure.cancelled }
+        try DriveOAuth.save(refresh,id:id)
+        try activate(id:id,cloud:cloud,api:api,since:previous?.since ?? Date())
+        await retry()
+    }
+
+    func activate(id: UUID, cloud: String, api: DriveRemote, since: Date) throws {
+        let grant = Destination(since:since,bookmark:Data(),id:id,watchMode:.sessions,cloud:cloud)
+        defaults.set(try JSONEncoder().encode(grant),forKey:Self.destinationKey)
+        defaults.set("Google Drive / Brain",forKey:Self.pathKey)
+        remote = api
+        status("Connected. New transcripts will be verified on Google Drive.")
+    }
+
+    private func deliver(_ pending: URL, grant: Destination, api: DriveRemote) async throws {
+        guard let folder = grant.cloud else { throw DriveFailure.cancelled }
+        let base = pending.deletingLastPathComponent()
+        let update: DriveWatchUpdate
+        let body: Data
+        let name: String
+        let watch = pending.pathExtension == "watch"
+        if watch {
+            let phrase = try JSONDecoder().decode(DriveWatchPhrase.self, from:Data(contentsOf:pending))
+            update = DriveWatchUpdate(id:phrase.id,started:phrase.started,number:phrase.index+1,final:phrase.final)
+            name = phrase.filename
+        } else {
+            name = pending.lastPathComponent
+            let stem = pending.deletingPathExtension().lastPathComponent
+            let header = try FileHandle(forReadingFrom: pending)
+            defer { try? header.close() }
+            let prefix = Data("Brain transcript\nStarted: ".utf8)
+            guard let uuid = UUID(uuidString:String(stem.suffix(36))),
+                  let start = try header.read(upToCount: 128), start.starts(with: prefix),
+                  let stamp = String(bytes:start.dropFirst(prefix.count).prefix(while: { $0 != 10 }), encoding:.utf8)
+            else { throw DriveFailure.unconfirmed }
+            let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds:true)
+            guard let date = (try? fractional.parse(stamp)) ?? ISO8601DateFormatter().date(from:stamp) else {
+                throw DriveFailure.unconfirmed
+            }
+            update = DriveWatchUpdate(id:uuid,started:date,number:1,final:true)
+        }
+        let stateFile = base.appending(path:update.id.uuidString + ".drive")
+        let fm = FileManager.default
+        let state: DriveRemote.Receipt
+        if fm.fileExists(atPath:stateFile.path) {
+            state = try JSONDecoder().decode(DriveRemote.Receipt.self,from:Data(contentsOf:stateFile))
+        } else {
+            state = try await api.reserve()
+            guard destination?.id == grant.id else { throw DriveFailure.cancelled }
+            try JSONEncoder().encode(state).write(to:stateFile,options:.atomic)
+        }
+        let local = base.appending(path:"Staging",directoryHint:.isDirectory)
+        if state.number < update.number {
+            guard update.number == state.number + 1 else { throw DriveFailure.unconfirmed }
+            if watch {
+                try fm.createDirectory(at:local,withIntermediateDirectories:true)
+                _ = try DriveWatchJournal.deliver(pending,to:local,singleFile:false)
+                body = try Data(contentsOf:local.appending(path:name))
+            } else { body = try Data(contentsOf:pending) }
+            let receipt = try await api.confirm(body,name:name,folder:folder,previous:state,session:update.id,part:update.number)
+            guard destination?.id == grant.id else { throw DriveFailure.cancelled }
+            // Persist the alert before marking this revision delivered. Retries are idempotent on the server.
+            await alert(update)
+            guard destination?.id == grant.id else { throw DriveFailure.cancelled }
+            try JSONEncoder().encode(receipt).write(to:stateFile,options:.atomic)
+        }
+        if watch && update.final { try? fm.removeItem(at:local.appending(path:name)) }
+        try fm.removeItem(at:pending)
+    }
+
+    private func sync(_ grant: Destination) async {
+        if draining { rescan = true; return }
+        draining = true
+        defer { draining = false }
+        timer?.cancel()
+        timer = nil
+        let api = remote ?? DriveRemote(id:grant.id)
+        remote = api
+        let base = root.appending(path:grant.id.uuidString)
+        var issue: String?
+        var foundWork = false
+        repeat {
+            rescan = false
+            guard destination?.id == grant.id else { return }
+            do {
+                let jobs = try FileManager.default.contentsOfDirectory(at:base,includingPropertiesForKeys:nil)
+                    .filter { $0.pathExtension == "watch" || $0.pathExtension == "txt" }
+                    .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                guard !jobs.isEmpty else { break }
+                foundWork = true
+                status("Verifying uploads with Google Drive…")
+                var blocked = Set<String>()
+                issue = nil
+                for job in jobs {
+                    guard destination?.id == grant.id else { return }
+                    let group = job.pathExtension == "watch" ? String(job.lastPathComponent.prefix(36)) : job.lastPathComponent
+                    if blocked.contains(group) { continue }
+                    do { try await deliver(job,grant:grant,api:api) }
+                    catch {
+                        blocked.insert(group)
+                        switch error {
+                        case DriveFailure.remoteChanged: issue = "Drive file changed or shared. Check your private Brain folder."
+                        case DriveFailure.signIn: issue = "Reconnect Google Drive to resume pending copies."
+                        default: issue = "Waiting for Google Drive confirmation. Will retry automatically."
+                        }
+                    }
+                }
+            } catch { issue = "Check storage for pending copies." }
+        } while rescan && issue == nil
+        guard destination?.id == grant.id else { return }
+        if foundWork || issue != nil { status(issue ?? "Verified on Google Drive.") }
+        if issue != nil {
+            let seconds = retryDelay
+            retryDelay = min(300,seconds*2)
+            timer = Task { [weak self] in
+                do { try await Task.sleep(for:.seconds(seconds)) } catch { return }
+                await self?.retry()
+            }
+        } else { retryDelay = 5 }
+    }
+
 
     public func select(_ folder: URL, watchMode: WatchMode? = nil) throws {
         guard destination == nil, folder.isFileURL else { throw CocoaError(.fileWriteNoPermission) }
@@ -72,7 +211,15 @@ public actor DriveTranscriptCopies {
     public func disable() {
         staging.lock()
         defer { staging.unlock() }
+        timer?.cancel()
+        timer = nil
         if let grant = destination {
+            if grant.cloud != nil {
+                let api = remote
+                remote = nil
+                DriveOAuth.forget(grant.id)
+                Task { await api?.cancel(); await BrainTrigger.shared.stopLocal() }
+            }
             try? FileManager.default.removeItem(at: root.appending(path: grant.id.uuidString))
         }
         defaults.removeObject(forKey: Self.destinationKey)
@@ -117,25 +264,27 @@ public actor DriveTranscriptCopies {
     }
 
     /// Ordinary recordings and legacy folder grants export only on completion.
-    public func enqueue(id: UUID, started: Date, source: String, text: String) {
+    public func enqueue(id: UUID, started: Date, source: String, text: String) async {
         guard let grant = destination, grant.watchMode != .journal, started >= grant.since, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             let folder = try prepare(grant)
             let stamp = ISO8601DateFormatter().string(from: started)
             let name = "Brain \(stamp.replacingOccurrences(of: ":", with: "-")) \(id.uuidString.lowercased()).txt"
-            let data = Data("Brain transcript\nStarted: \(stamp)\nSource: \(source)\n\n\(text)\n".utf8)
+            let exactStart = grant.cloud == nil ? stamp : started.ISO8601Format(.init(includingFractionalSeconds:true))
+            let data = Data("Brain transcript\nStarted: \(exactStart)\nSource: \(source)\n\n\(text)\n".utf8)
             try Self.writeOnce(data, to: folder.appending(path: name))
         } catch {
             status("Could not queue this copy. Your Inbox note is safe.")
             return
         }
-        retry()
+        await retry()
     }
 
-    public func retry() {
+    public func retry() async {
         guard let grant = destination else { return }
         let folder = root.appending(path: grant.id.uuidString)
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        if grant.cloud != nil { await sync(grant); return }
         do {
             let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "txt" || $0.pathExtension == "watch" }
@@ -158,8 +307,7 @@ public actor DriveTranscriptCopies {
             for file in files {
                 do {
                     if file.pathExtension == "watch" {
-                        let update = try DriveWatchJournal.deliver(file, to: url, singleFile: journal)
-                        didSave?(update)
+                        _ = try DriveWatchJournal.deliver(file, to: url, singleFile: journal)
                         try FileManager.default.removeItem(at: file)
                         continue
                     }
@@ -196,6 +344,9 @@ public actor DriveTranscriptCopies {
 public struct DriveExportSection: View {
     @AppStorage(DriveTranscriptCopies.pathKey) private var path = ""
     @AppStorage(DriveTranscriptCopies.statusKey) private var status = ""
+    @State private var signingIn = false
+    @State private var signInFailed = false
+    @State private var showTrigger = false
     @State private var picking = false
     @State private var journal = false
     @State private var confirm = false
@@ -203,8 +354,23 @@ public struct DriveExportSection: View {
     public init() {}
     public var body: some View {
         Section("Google Drive") {
+            if path.isEmpty || DriveTranscriptCopies.verifiedMode {
+                Text("Connect Google to save new transcripts in a private Brain folder and verify each upload. Brain can access only files it creates or you explicitly open with it. No audio is sent.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button(path.isEmpty ? "Connect Google Drive…" : "Reconnect Google Drive…") {
+                    signingIn = true
+                    Task { @MainActor in
+                        defer { signingIn = false }
+                        do {
+                            let tokens = try await DriveLogin().login()
+                            try await DriveTranscriptCopies.shared.connect(tokens:tokens)
+                        } catch { signInFailed = true }
+                    }
+                }.disabled(signingIn)
+                Button("Brain Trigger") { showTrigger = true }
+            }
             if path.isEmpty {
-                Text("Choose a private Google Drive destination for new transcripts. Anyone with access to that folder can read the copies. Your Inbox stays unchanged.")
+                Text("Alternatively, save copies through a file provider. Folder and journal exports do not send alerts.")
                     .font(.caption).foregroundStyle(.secondary)
                 #if os(macOS)
                 Text("Save one .txt per completed transcript with Google Drive for desktop.").font(.caption)
@@ -219,6 +385,10 @@ public struct DriveExportSection: View {
                 #endif
             } else {
                 Text(path).font(.caption).textSelection(.enabled)
+                if !DriveTranscriptCopies.verifiedMode {
+                    Text("This file provider cannot confirm uploads. To use Brain Trigger, finish pending copies, stop saving copies and connect Google Drive directly. Existing files stay in place.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Text(status).font(.caption).foregroundStyle(.secondary)
                 Button("Retry Pending Copies") { Task { await DriveTranscriptCopies.shared.retry() } }
                 Button("Stop Saving Copies", role: .destructive) { confirm = true }
@@ -226,6 +396,19 @@ public struct DriveExportSection: View {
             Text("To read copies in Dot, connect the same Google Drive account to ChatGPT. Ask Dot to read these files as reference material.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+        .sheet(isPresented:$showTrigger) {
+            NavigationStack {
+                BrainTriggerView().toolbar {
+                    ToolbarItem(placement:.confirmationAction) { Button("Done") { showTrigger = false } }
+                }
+            }
+            #if os(macOS)
+            .frame(minWidth:480,minHeight:540)
+            #endif
+        }
+        .alert("Google Drive is not connected",isPresented:$signInFailed) {
+            Button("OK") {}
+        } message: { Text("Use a Google account allowed for Brain testing. When reconnecting, choose the original account and keep the Brain folder private.") }
         .fileImporter(isPresented: $picking, allowedContentTypes: journal ? [.plainText] : [.folder]) { result in
             Task {
                 do {

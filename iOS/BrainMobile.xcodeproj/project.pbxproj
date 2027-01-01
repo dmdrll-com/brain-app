@@ -51,7 +51,6 @@
 		C0FFDB3214BF8C8FB54000C3 /* InboxController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3469E622D674950E9092F0E /* InboxController.swift */; };
 		C5471598E4E6C9327EC9BC14 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = CFA65D4CD45FF606977E7A78 /* Localizable.strings */; };
 		CA41A8B82155C336AE3B1C78 /* MobileCrashReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C825EF9B16A2D264C9573A2 /* MobileCrashReporting.swift */; };
-		CB12E9512EC476EDCA1CD974 /* BrainTrigger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C6B69C475D53B610C2DE14D /* BrainTrigger.swift */; };
 		CDC3C7A6C57161BDABC0FD46 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7A729C9CF87D949FA934C4A5 /* PrivacyInfo.xcprivacy */; };
 		D22A927AD87D0ABC8F1666F5 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = ABCE5C9541BA0499D88E9013 /* OFL.txt */; };
 		DD08E24EC8F9D61D22401D63 /* TriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01E12EAA85EBF0D94DB255D /* TriggerTests.swift */; };
@@ -138,7 +137,6 @@
 		42AFFE3AB65F843C46070424 /* BrainMobileRuntimeTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BrainMobileRuntimeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		447CF016AB859AFE902D7B2E /* WatchPhoneBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPhoneBridge.swift; sourceTree = "<group>"; };
 		49FC3470D13959F3AC29CFE6 /* FiledNotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiledNotesView.swift; sourceTree = "<group>"; };
-		4C6B69C475D53B610C2DE14D /* BrainTrigger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainTrigger.swift; sourceTree = "<group>"; };
 		4E65103B9EC1D97A80489775 /* BrainWatchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainWatchUITests.swift; sourceTree = "<group>"; };
 		5E3E7C26AE33B2D65C03E218 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6AD8363556026322AFC20F7C /* BrainWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainWatchApp.swift; sourceTree = "<group>"; };
@@ -240,7 +238,6 @@
 				DA0F94000BC1D0B52C836ACB /* Assets.xcassets */,
 				CA76983E36E0F07A90F26EA9 /* BrainPhone.entitlements */,
 				0F9DDA353F1AF17CEFB19D81 /* BrainPhoneApp.swift */,
-				4C6B69C475D53B610C2DE14D /* BrainTrigger.swift */,
 				49FC3470D13959F3AC29CFE6 /* FiledNotesView.swift */,
 				B3469E622D674950E9092F0E /* InboxController.swift */,
 				DAA9B0C180F2541FE8208F2C /* InboxFolderAccess.swift */,
@@ -611,7 +608,6 @@
 			files = (
 				7D7DAB4CD86B731C23976998 /* BrainPhoneApp.swift in Sources */,
 				3F641827EF64FA842B91EE1F /* BrainRecordingMark.swift in Sources */,
-				CB12E9512EC476EDCA1CD974 /* BrainTrigger.swift in Sources */,
 				80B56DEB08817850FD723710 /* FiledNotesView.swift in Sources */,
 				C0FFDB3214BF8C8FB54000C3 /* InboxController.swift in Sources */,
 				59BF95F0461D2C6362D4417A /* InboxFolderAccess.swift in Sources */,
@@ -882,7 +878,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 76;
+				CURRENT_PROJECT_VERSION = 83;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -968,7 +964,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 76;
+				CURRENT_PROJECT_VERSION = 83;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

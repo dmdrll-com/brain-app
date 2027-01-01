@@ -1,0 +1,119 @@
+#if os(macOS) || os(iOS)
+import AuthenticationServices
+import Foundation
+import CryptoKit
+import Security
+
+enum DriveFailure: Error { case signIn, unavailable, remoteChanged, unconfirmed, cancelled }
+
+final class DriveRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+enum DriveOAuth {
+    static let client = "779535897206-fvklorbup8lskj8t73mqevavtki59hpl.apps.googleusercontent.com"
+    static let scheme = client.split(separator: ".").reversed().joined(separator: ".")
+    static let redirect = scheme + ":/oauthredirect"
+    static let scope = "https://www.googleapis.com/auth/drive.file"
+    static let http = URLSession(configuration: .ephemeral, delegate: DriveRedirectGuard(), delegateQueue: nil)
+    static func base64(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+    static func random() throws -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw DriveFailure.signIn }
+        return base64(Data(bytes))
+    }
+    struct Tokens: Decodable {
+        let access_token: String
+        let refresh_token: String?
+        let expires_in: Int
+    }
+    static func exchange(_ fields: [String: String]) async throws -> Tokens {
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var body = URLComponents()
+        body.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) } +
+            [URLQueryItem(name: "client_id", value: client)]
+        request.httpBody = body.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
+        let (data,response) = try await http.data(for: request)
+        guard let code = (response as? HTTPURLResponse)?.statusCode, code == 200 else {
+            if (response as? HTTPURLResponse)?.statusCode == 400 { throw DriveFailure.signIn }
+            throw DriveFailure.unavailable
+        }
+        return try JSONDecoder().decode(Tokens.self, from: data)
+    }
+    static func key(_ id: UUID) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Brain.GoogleDrive.v1",
+         kSecAttrAccount as String: id.uuidString, kSecUseDataProtectionKeychain as String: true]
+    }
+    static func save(_ token: String, id: UUID) throws {
+        var item = key(id)
+        item[kSecValueData as String] = Data(token.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary,nil)
+        if status == errSecDuplicateItem {
+            guard SecItemUpdate(key(id) as CFDictionary,[kSecValueData as String:Data(token.utf8)] as CFDictionary) == errSecSuccess
+            else { throw DriveFailure.signIn }
+        } else if status != errSecSuccess { throw DriveFailure.signIn }
+    }
+    static func refreshToken(_ id: UUID) throws -> String {
+        var item = key(id)
+        item[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data, let token = String(data: data,encoding: .utf8) else { throw DriveFailure.signIn }
+        return token
+    }
+    static func forget(_ id: UUID) { SecItemDelete(key(id) as CFDictionary) }
+}
+
+@MainActor final class DriveLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var web: ASWebAuthenticationSession?
+    #if os(macOS)
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        NSApp.keyWindow ?? NSApp.mainWindow ?? ASPresentationAnchor()
+    }
+    #else
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+    }
+    #endif
+
+    func login() async throws -> DriveOAuth.Tokens {
+        guard Bundle.main.bundleIdentifier == "com.deemidroll.brain.ios" else { throw DriveFailure.signIn }
+        let state = try DriveOAuth.random(), verifier = try DriveOAuth.random()
+        var url = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        url.queryItems = ["client_id": DriveOAuth.client, "redirect_uri": DriveOAuth.redirect, "response_type":"code",
+                          "scope":DriveOAuth.scope, "state":state, "prompt":"select_account consent",
+                          "code_challenge_method":"S256",
+                          "code_challenge": DriveOAuth.base64(Data(SHA256.hash(data: Data(verifier.utf8))))]
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        defer { web = nil }
+        let code: String = try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: url.url!, callbackURLScheme: DriveOAuth.scheme) { callback,error in
+                guard let callback, callback.scheme == DriveOAuth.scheme, callback.host == nil,
+                      callback.path == "/oauthredirect",
+                      let items = URLComponents(url:callback,resolvingAgainstBaseURL:false)?.queryItems,
+                      items.filter({ $0.name == "state" }).map(\.value) == [state],
+                      let code = items.first(where: { $0.name == "code" })?.value else {
+                    continuation.resume(throwing: error ?? DriveFailure.signIn)
+                    return
+                }
+                continuation.resume(returning: code)
+            }
+            session.presentationContextProvider = self
+            web = session
+            if !session.start() { continuation.resume(throwing: DriveFailure.signIn) }
+        }
+        return try await DriveOAuth.exchange(["code":code, "code_verifier":verifier,
+                                               "grant_type":"authorization_code", "redirect_uri":DriveOAuth.redirect])
+    }
+}
+#endif

@@ -1,5 +1,5 @@
-#if BRAIN_TRIGGER_PREVIEW
-import BrainCore
+#if os(iOS) || os(macOS)
+import Foundation
 import CryptoKit
 import Security
 import StoreKit
@@ -13,8 +13,9 @@ private struct TriggerKey {
     init() throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Brain.Trigger.v1",
-            kSecAttrAccount as String: "Watch",
+            kSecAttrService as String: "Brain.Trigger.Drive.v2",
+            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrAccount as String: "Drive",
             kSecAttrSynchronizable as String: true
         ]
         var result: CFTypeRef?
@@ -51,12 +52,12 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-@MainActor final class BrainTrigger: ObservableObject {
+@MainActor public final class BrainTrigger: ObservableObject {
     static let shared = BrainTrigger()
     static let ids = ["monthly", "yearly"].map { "com.deemidroll.brain.ios.trigger." + $0 }
-    private static let enabled = "brain.trigger.optedInAt"
-    private static let deleted = "brain.trigger.deleted"
-    private static let pending = "brain.trigger.pending"
+    private static let enabled = "brain.verifiedTrigger.optedInAt"
+    private static let deleted = "brain.verifiedTrigger.deleted"
+    private static let pending = "brain.verifiedTrigger.pending"
     private let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     @Published var products: [Product] = []
     @Published var status = ""
@@ -65,6 +66,21 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var busy = false
     @Published var connected = UserDefaults.standard.double(forKey: enabled) > 0
     private var sending = false
+    private var nextAttempt: Task<Void,Never>?
+    private static let sandboxKey = "brain.verifiedTrigger.testflight"
+    private var sandbox: Bool { UserDefaults.standard.bool(forKey:Self.sandboxKey) }
+    func stopLocal() {
+        generation += 1
+        nextAttempt?.cancel()
+        code = ""
+        UserDefaults.standard.removeObject(forKey: Self.enabled)
+        queue = []
+        connected = false
+    }
+    public static func start() {
+        shared.observe()
+        Task { await shared.flush() }
+    }
     private var listener: Task<Void, Never>?
     private var generation = 0
     private struct Signal: Codable, Equatable {
@@ -87,8 +103,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         }
     }
-    private func post(_ path: String, _ body: Data) async throws -> [String: Any] {
-        var request = URLRequest(url: URL(string: "https://brain.dmdrll.com/api/trigger/")!.appending(path: path))
+    private func post(_ path: String, _ body: Data, test: Bool? = nil) async throws -> [String: Any] {
+        let base = (test ?? sandbox) ? "https://brain.dmdrll.com/api/trigger/testflight/" : "https://brain.dmdrll.com/api/trigger/"
+        var request = URLRequest(url: URL(string: base)!.appending(path: path))
         request.httpMethod = "POST"
         request.timeoutInterval = 10
         request.httpBody = body
@@ -103,12 +120,16 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard case .verified(let tx) = result, Self.ids.contains(tx.productID),
               tx.appAccountToken == (try TriggerKey()).account else { throw TriggerFailure() }
         let data = try JSONEncoder().encode(["signedTransaction":result.jwsRepresentation])
-        let reply = try await post("receipt", data)
+        let test = tx.environment == .sandbox
+        let reply = try await post("receipt", data, test:test)
+        if test != sandbox { stopLocal() }
+        UserDefaults.standard.set(test,forKey:Self.sandboxKey)
         guard let paid = reply["active"] as? Bool else { throw TriggerFailure() }
         active = paid
         UserDefaults.standard.removeObject(forKey: Self.deleted)
         if !paid { queue = [] }
         await tx.finish()
+        if paid { await flush() }
     }
     func refresh(restore: Bool = false) async {
         guard !busy else { return }
@@ -144,7 +165,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         } catch { status = "Purchase not verified. Try Restore Purchases." }
     }
     func pair() async {
-        guard !busy, active, DriveTranscriptCopies.liveWatch else { return }
+        guard !busy, active, DriveTranscriptCopies.verifiedMode else { return }
         busy = true
         defer { busy = false }
         do {
@@ -163,10 +184,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        generation += 1
-        code = ""
-        UserDefaults.standard.removeObject(forKey: Self.enabled)
-        queue = []
+        stopLocal()
         do {
             if delete {
                 _ = try await post("delete", JSONEncoder().encode(["confirm":true]))
@@ -182,22 +200,32 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func saved(_ part: DriveWatchUpdate) async {
         let since = UserDefaults.standard.double(forKey: Self.enabled)
-        guard since > 0, part.started.timeIntervalSince1970 >= since, DriveTranscriptCopies.liveWatch else { return }
+        guard since > 0, part.started.timeIntervalSince1970 >= since, DriveTranscriptCopies.verifiedMode else { return }
         let item = Signal(session: part.id.uuidString.lowercased(), part: part.number, final: part.final)
         if !queue.contains(item) { queue.append(item) }
         await flush()
     }
     func flush() async {
         guard !sending, UserDefaults.standard.double(forKey: Self.enabled) > 0 else { return }
-        guard DriveTranscriptCopies.liveWatch else { queue = []; return }
+        guard DriveTranscriptCopies.verifiedMode else { queue = []; return }
         let current = generation
         sending = true
         defer { sending = false }
-        while current == generation, let item = queue.first, DriveTranscriptCopies.liveWatch {
+        while current == generation, let item = queue.first, DriveTranscriptCopies.verifiedMode {
             do {
-                _ = try await post("signal", JSONEncoder().encode(item))
+                let response = try await post("signal", JSONEncoder().encode(item))
+                guard response["ok"] as? Bool == true else { throw TriggerFailure() }
                 if current == generation, queue.first == item { queue.removeFirst() }
-            } catch { status = "Alerts pending. Check your subscription or connection."; return }
+            } catch {
+                guard current == generation else { return }
+                status = "Alerts pending. Check your subscription or connection."
+                nextAttempt?.cancel()
+                nextAttempt = Task { [weak self] in
+                    do { try await Task.sleep(for:.seconds(60)) } catch { return }
+                    await self?.flush()
+                }
+                return
+            }
         }
     }
 }
@@ -209,13 +237,13 @@ struct BrainTriggerView: View {
     var body: some View {
         Form {
             Section("Automatic alerts") {
-                Text("Notify a connected assistant when Watch text is saved. Your transcript stays in the file you choose. Reading it requires a separate Drive connection. Provider sync can take time.")
+                Text("Notify an assistant after Google Drive confirms the exact text. Watch updates arrive through iPhone. iPhone and Mac send a final update after Stop. Reading requires a separate Drive connection.")
                 Text("Dictation, Drive export and reading on request remain free.")
                 if !model.active {
                     ForEach(model.products, id: \.id) { product in
                         Button(product.displayName + " · " + product.displayPrice + (product.id.hasSuffix("monthly") ? " / month" : " / year")) {
                             Task { await model.purchase(product) }
-                        }
+                        }.disabled(!DriveTranscriptCopies.verifiedMode)
                     }
                     Text("Renews automatically until canceled. Buying a plan does not connect an assistant.").font(.footnote)
                 }
@@ -224,12 +252,12 @@ struct BrainTriggerView: View {
                 if !model.status.isEmpty { Text(model.status).font(.footnote) }
             }
             Section("Connect ChatGPT") {
-                if !DriveTranscriptCopies.liveWatch { Text("Choose a Watch journal or Drive folder first.") }
-                if model.active && DriveTranscriptCopies.liveWatch {
+                if !DriveTranscriptCopies.verifiedMode { Text("Connect Google Drive first, then return here to choose a plan.") }
+                if model.active && DriveTranscriptCopies.verifiedMode {
                     Button("Create Pairing Code") { consent = true }
                     if !model.code.isEmpty {
                         Text(model.code).font(.body.monospaced()).textSelection(.enabled).privacySensitive()
-                        Text("Use this code only on the Brain authorization page opened from ChatGPT. Valid for five minutes. Then request Watch alerts in your chat.").font(.footnote)
+                        Text("Enter this code only on the Brain page opened from ChatGPT within five minutes. Connect the same Google Drive account to ChatGPT and request transcript alerts.").font(.footnote)
                     }
                 }
                 if model.connected { Button("Disconnect All Assistants", role: .destructive) { Task { await model.disconnect() } } }
@@ -243,11 +271,12 @@ struct BrainTriggerView: View {
                 Link("Terms of Use", destination: URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Brain Trigger")
         .disabled(model.busy)
         .task { await model.refresh() }
-        .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new Watch sessions? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
-            Button("Allow Watch Alerts") { Task { await model.pair() } }
+        .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new sessions on this device and its paired Watch? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
+            Button("Allow Transcript Alerts") { Task { await model.pair() } }
         }
     }
 }

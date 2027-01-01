@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     MARKETING_VERSION: "1.0.1"
-    CURRENT_PROJECT_VERSION: "76"
+    CURRENT_PROJECT_VERSION: "83"
     CODE_SIGN_STYLE: Automatic
 packages:
   BrainPackage:
@@ -61,6 +61,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleURLTypes:
+          - CFBundleURLName: Brain Google Drive
+            CFBundleURLSchemes: [com.googleusercontent.apps.779535897206-fvklorbup8lskj8t73mqevavtki59hpl]
           - CFBundleURLName: com.deemidroll.brain.capture
             CFBundleURLSchemes: [brain]
         UIApplicationSceneManifest:

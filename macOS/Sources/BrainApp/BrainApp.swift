@@ -71,6 +71,7 @@ struct BrainApp: App {
             automationDefaults: preferences
         )
         if isolatedRoot == nil {
+            BrainTrigger.start()
             workflow.driveCopies = .shared
             Task { await DriveTranscriptCopies.shared.retry() }
         }

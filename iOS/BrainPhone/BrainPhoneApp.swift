@@ -11,15 +11,7 @@ struct BrainPhoneApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        #if BRAIN_TRIGGER_PREVIEW
-        BrainTrigger.shared.observe()
-        Task {
-            await DriveTranscriptCopies.shared.onWatchWrite { part in
-                Task { await BrainTrigger.shared.saved(part) }
-            }
-            await BrainTrigger.shared.flush()
-        }
-        #endif
+        BrainTrigger.start()
         let owner = PhoneController()
         _controller = StateObject(wrappedValue: owner)
         #if os(iOS)
@@ -34,9 +26,7 @@ struct BrainPhoneApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await DriveTranscriptCopies.shared.retry() }
-                #if BRAIN_TRIGGER_PREVIEW
-                Task { await BrainTrigger.shared.flush() }
-                #endif
+                BrainTrigger.start()
                 controller.resumeWatchRecordings()
                 MobileRecordingController.shared.resumePending()
                 MobileRecordingController.shared.consumeShortcut()
@@ -237,9 +227,6 @@ private struct RecordingSettingsView: View {
                         .font(.footnote)
                 }.id(refreshID)
                 DriveExportSection()
-                #if BRAIN_TRIGGER_PREVIEW
-                Section { NavigationLink("Brain Trigger") { BrainTriggerView() } }
-                #endif
                 TranscriptionModelSection(busy: recording.isRecording || recording.isStarting || recording.hasPendingProcessing)
                 Section("Apple Watch") {
                     NavigationLink("Session History") { WatchSessionHistory() }

@@ -22,6 +22,14 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
+			<string>Brain Google Drive</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.779535897206-fvklorbup8lskj8t73mqevavtki59hpl</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
 			<string>com.deemidroll.brain.capture</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
