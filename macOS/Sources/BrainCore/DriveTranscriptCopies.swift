@@ -8,6 +8,9 @@ public actor DriveTranscriptCopies {
     public static let shared = DriveTranscriptCopies()
     private static let destinationKey = "BrainDriveDestination.v1"
     public static var enabled: Bool { UserDefaults.standard.data(forKey: destinationKey) != nil }
+    public static var liveWatch: Bool { shared.destination?.watchMode != nil }
+    private var didSave: (@Sendable (DriveWatchUpdate) -> Void)?
+    public func onWatchWrite(_ action: @escaping @Sendable (DriveWatchUpdate) -> Void) { didSave = action }
     static let statusKey = "BrainDriveStatus.v1"
     static let pathKey = "BrainDrivePath.v1"
 
@@ -155,7 +158,8 @@ public actor DriveTranscriptCopies {
             for file in files {
                 do {
                     if file.pathExtension == "watch" {
-                        try DriveWatchJournal.deliver(file, to: url, singleFile: journal)
+                        let update = try DriveWatchJournal.deliver(file, to: url, singleFile: journal)
+                        didSave?(update)
                         try FileManager.default.removeItem(at: file)
                         continue
                     }

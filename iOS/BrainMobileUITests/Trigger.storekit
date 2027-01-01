@@ -1,0 +1,66 @@
+{
+  "identifier": "624D8A23-45C4-4E50-8E08-6359F06BEFA5",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_timeRate": 0
+  },
+  "subscriptionGroups": [
+    {
+      "id": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
+      "localizations": [],
+      "name": "Brain Trigger",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "B96551E2-8FF1-4323-9ABE-CC4075CDA65E",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Notify assistants when new Watch text is ready.",
+              "displayName": "Brain Trigger Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.deemidroll.brain.ios.trigger.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Brain Trigger Monthly",
+          "subscriptionGroupID": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "24.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "FBF46A6B-103A-4B00-A2D1-4442A2D51589",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Notify assistants when new Watch text is ready.",
+              "displayName": "Brain Trigger Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.deemidroll.brain.ios.trigger.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Brain Trigger Yearly",
+          "subscriptionGroupID": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

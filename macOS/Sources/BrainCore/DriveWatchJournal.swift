@@ -106,10 +106,17 @@ private struct DriveWatchReceipt: Codable {
     }
 }
 
+public struct DriveWatchUpdate: Sendable {
+    public let id: UUID
+    public let started: Date
+    public let number: Int
+    public let final: Bool
+}
+
 enum DriveWatchJournal {
     static let header = Data("Brain Watch\n".utf8)
 
-    static func deliver(_ file: URL, to destination: URL, singleFile: Bool) throws {
+    static func deliver(_ file: URL, to destination: URL, singleFile: Bool) throws -> DriveWatchUpdate {
         let part = try JSONDecoder().decode(DriveWatchPhrase.self, from: Data(contentsOf: file))
         guard part.pendingName == file.lastPathComponent else { throw CocoaError(.fileReadCorruptFile) }
         let output = singleFile ? destination : destination.appending(path: part.filename)
@@ -124,6 +131,7 @@ enum DriveWatchJournal {
         if let error { throw error }
         guard let result else { throw CocoaError(.fileWriteUnknown) }
         try result.get()
+        return DriveWatchUpdate(id: part.id, started: part.started, number: part.index + 1, final: part.final)
     }
 }
 #endif

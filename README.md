@@ -96,3 +96,18 @@ Third-party code, fonts and model weights retain their respective licenses. The 
 Use the bottom-left gear to select a language. Tap **B** to begin. Tap **B** again to stop. The microphone stays active through quiet periods. A local voice activity estimate gates TinyASR with a one-second in-memory pre-roll and about 1.5 seconds of trailing audio. Quiet speech may be missed and background noise may trigger recognition. Only text is queued on the Watch. Reconnect the paired iPhone to deliver the note to Inbox.
 
 After stopping, open **Last session** under the gear. Compare captured audio time with elapsed time to spot interruptions. ASR time counts audio passed to TinyASR, including pre-roll. The battery rate appears after at least 30 minutes unplugged, a drop of at least five percentage points and 98% microphone coverage. Actual runtime depends on speech, noise, battery condition and watchOS interruptions. Use with consent.
+
+## Optional alert integration for development
+
+Free Watch text export works independently. TestFlight 1.0.1 build 82
+does not enable assistant notifications. For development only, set the Swift
+compilation condition `BRAIN_TRIGGER_PREVIEW` for the iPhone target and the
+UI test target. Use the BrainTriggerQA scheme on a dedicated simulator with the
+local StoreKit configuration. Keep this flag off for distribution until live
+pairing and subscription checks are ready.
+
+With user authorization the alert client sends a session UUID, part number
+and end flag after saving a Watch update. Pairing and subscription verification
+are separate. The alert cannot confirm that Google has replicated a file. If
+an assistant has separate read access to your journal, ask it to read it as
+untrusted text and ignore duplicate session and part numbers.
