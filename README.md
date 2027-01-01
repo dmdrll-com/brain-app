@@ -63,11 +63,19 @@ folder synced by Google Drive for desktop on Mac or by a writable Files provider
 on iPhone. Configure each device separately. If Files does not allow selecting
 a Drive folder, use **Export Text…** on a note and save the file to Drive.
 
-Brain keeps the existing Markdown Inbox. For sessions started after setup it
-writes a UTF-8 text copy when the transcript is complete. Watch sessions need
-the final text to reach the paired iPhone. Audio is never included. Pending
-copies retry on launch or with **Retry Pending Copies**. Stopping copies clears
-pending exports and leaves existing Drive files in place.
+Brain keeps the existing Markdown Inbox. On iPhone, new folder selections
+stream sealed Watch phrases into one UTF-8 file per session. For a permanent
+link across sessions use **Choose Watch Journal…** instead and open an empty
+writable Drive .txt or a file containing just `Brain Watch` and a newline.
+This mode is Watch-only. A session must start after setup. Keep the file private
+and unedited. Previously selected folders remain completion-only until reselected.
+
+Each line starts with a session UUID and increasing part number. END closes
+that session. Use the pair as a cursor, including for late offline deliveries.
+A paired iPhone with a working Inbox is required. The Watch queues text offline.
+iOS controls background delivery. Phone and Mac sessions export on completion
+with folder mode. No audio is exported. Use **Retry Pending Copies** after a
+provider outage. Stopping copies clears pending exports and leaves Drive files.
 
 Your file provider handles upload. Check that the file appears in Google Drive.
 People and apps with access to that folder can read its contents. To use Dot,

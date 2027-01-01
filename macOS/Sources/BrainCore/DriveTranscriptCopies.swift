@@ -15,41 +15,60 @@ public actor DriveTranscriptCopies {
         let since: Date
         let bookmark: Data
         let id: UUID
+        // Missing on earlier, completed-only folder grants.
+        let watchMode: WatchMode?
     }
-    private let defaults: UserDefaults
-    private let root: URL
+    public enum WatchMode: String, Codable, Sendable { case sessions, journal }
+    private nonisolated let suite: String?
+    private nonisolated var defaults: UserDefaults {
+        suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    }
+    private nonisolated let root: URL
+    private nonisolated let staging = NSLock()
 
     init(root: URL? = nil, suite: String? = nil) {
-        defaults = suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+        self.suite = suite
         self.root = root ?? URL.applicationSupportDirectory.appending(path: "BrainDrivePending")
     }
 
-    private var destination: Destination? {
+    private nonisolated var destination: Destination? {
         guard let data = defaults.data(forKey: Self.destinationKey) else { return nil }
         return try? JSONDecoder().decode(Destination.self, from: data)
     }
 
-    private func status(_ text: String) { defaults.set(text, forKey: Self.statusKey) }
+    private nonisolated func status(_ text: String) { defaults.set(text, forKey: Self.statusKey) }
 
-    public func select(_ folder: URL) throws {
+    public func select(_ folder: URL, watchMode: WatchMode? = nil) throws {
         guard destination == nil, folder.isFileURL else { throw CocoaError(.fileWriteNoPermission) }
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
-        let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isWritableKey])
-        guard values.isDirectory == true, values.isWritable != false else { throw CocoaError(.fileWriteNoPermission) }
+        let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isWritableKey, .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isWritable != false, values.isSymbolicLink != true else { throw CocoaError(.fileWriteNoPermission) }
+        if watchMode == .journal {
+            guard folder.pathExtension.lowercased() == "txt", values.isRegularFile == true,
+                  values.fileSize == 0 || values.fileSize == DriveWatchJournal.header.count else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            if values.fileSize != 0, try Data(contentsOf: folder) != DriveWatchJournal.header {
+                throw CocoaError(.fileWriteFileExists)
+            }
+        } else if values.isDirectory != true { throw CocoaError(.fileWriteNoPermission) }
         #if os(macOS)
         let options: URL.BookmarkCreationOptions = .withSecurityScope
         #else
         let options: URL.BookmarkCreationOptions = .minimalBookmark
         #endif
         let bookmark = try folder.bookmarkData(options: options, includingResourceValuesForKeys: nil, relativeTo: nil)
-        let grant = Destination(since: Date(), bookmark: bookmark, id: UUID())
+        let grant = Destination(since: Date(), bookmark: bookmark, id: UUID(), watchMode: watchMode)
         defaults.set(try JSONEncoder().encode(grant), forKey: Self.destinationKey)
         defaults.set(folder.path(percentEncoded: false), forKey: Self.pathKey)
-        status("Ready for new transcripts")
+        status(watchMode == .journal ? "Live Apple Watch journal · Watch only" :
+            watchMode == .sessions ? "Live Apple Watch sessions · Other transcripts on completion" : "Completed transcripts only")
     }
 
     public func disable() {
+        staging.lock()
+        defer { staging.unlock() }
         if let grant = destination {
             try? FileManager.default.removeItem(at: root.appending(path: grant.id.uuidString))
         }
@@ -58,17 +77,47 @@ public actor DriveTranscriptCopies {
         defaults.removeObject(forKey: Self.statusKey)
     }
 
-    /// Only an explicit finalization can create a copy. No Inbox or history scan.
-    public func enqueue(id: UUID, started: Date, source: String, text: String) {
-        guard let grant = destination, started >= grant.since, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    private nonisolated func prepare(_ grant: Destination) throws -> URL {
+        let folder = root.appending(path: grant.id.uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        var local = folder
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try local.setResourceValues(attributes)
+        return folder
+    }
+
+    // Called on the phone's serial Inbox writer before acknowledging Watch.
+    // Never wait for a network-backed file coordinator on that queue.
+    public nonisolated func stageWatch(id: UUID, started: Date, index: Int, text: String, final: Bool,
+                                       from: Date?, to: Date?) throws -> Bool {
+        staging.lock()
+        defer { staging.unlock() }
+        guard let grant = destination, grant.watchMode != nil, started >= grant.since else { return false }
+        guard (0..<1_000_000_000_000).contains(index), text.utf8.count < 48000,
+              final || !text.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+        let phrase = DriveWatchPhrase(id: id, started: started, index: index, text: text, final: final, from: from, to: to)
         do {
-            let folder = root.appending(path: grant.id.uuidString)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            var local = folder
-            var attributes = URLResourceValues()
-            attributes.isExcludedFromBackup = true
-            try local.setResourceValues(attributes)
+            let file = try prepare(grant).appending(path: phrase.pendingName)
+            if FileManager.default.fileExists(atPath: file.path) {
+                let queued = try JSONDecoder().decode(DriveWatchPhrase.self, from: Data(contentsOf: file))
+                guard queued.line == phrase.line, queued.started == started else { throw CocoaError(.fileWriteFileExists) }
+            } else {
+                try JSONEncoder().encode(phrase).write(to: file, options: .atomic)
+            }
+            return true
+        } catch {
+            status("Watch copy pending. Check iPhone storage.")
+            throw error
+        }
+    }
+
+    /// Ordinary recordings and legacy folder grants export only on completion.
+    public func enqueue(id: UUID, started: Date, source: String, text: String) {
+        guard let grant = destination, grant.watchMode != .journal, started >= grant.since, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        do {
+            let folder = try prepare(grant)
             let stamp = ISO8601DateFormatter().string(from: started)
             let name = "Brain \(stamp.replacingOccurrences(of: ":", with: "-")) \(id.uuidString.lowercased()).txt"
             let data = Data("Brain transcript\nStarted: \(stamp)\nSource: \(source)\n\n\(text)\n".utf8)
@@ -86,7 +135,8 @@ public actor DriveTranscriptCopies {
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
         do {
             let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                .filter { $0.pathExtension == "txt" }
+                .filter { $0.pathExtension == "txt" || $0.pathExtension == "watch" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
             guard !files.isEmpty else { return }
             #if os(macOS)
             let options: URL.BookmarkResolutionOptions = [.withSecurityScope, .withoutUI]
@@ -97,12 +147,19 @@ public actor DriveTranscriptCopies {
             let url = try URL(resolvingBookmarkData: grant.bookmark, options: options, relativeTo: nil, bookmarkDataIsStale: &stale)
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard !stale, try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            let journal = grant.watchMode == .journal
+            guard !stale, try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == !journal else {
                 throw CocoaError(.fileWriteNoPermission)
             }
             var pending = 0
             for file in files {
                 do {
+                    if file.pathExtension == "watch" {
+                        try DriveWatchJournal.deliver(file, to: url, singleFile: journal)
+                        try FileManager.default.removeItem(at: file)
+                        continue
+                    }
+                    guard !journal else { throw CocoaError(.fileWriteNoPermission) }
                     let data = try Data(contentsOf: file)
                     var error: NSError?
                     var result: Result<Void, Error>?
@@ -136,20 +193,26 @@ public struct DriveExportSection: View {
     @AppStorage(DriveTranscriptCopies.pathKey) private var path = ""
     @AppStorage(DriveTranscriptCopies.statusKey) private var status = ""
     @State private var picking = false
+    @State private var journal = false
     @State private var confirm = false
     @State private var issue = false
     public init() {}
     public var body: some View {
         Section("Google Drive") {
             if path.isEmpty {
-                Text("Save a separate .txt copy of each new completed transcript. Choose a private folder in Google Drive. Anyone with access to that folder can read the copies. Your Inbox stays unchanged.")
+                Text("Choose a private Google Drive destination for new transcripts. Anyone with access to that folder can read the copies. Your Inbox stays unchanged.")
                     .font(.caption).foregroundStyle(.secondary)
                 #if os(macOS)
-                Text("Requires Google Drive for desktop.").font(.caption)
+                Text("Save one .txt per completed transcript with Google Drive for desktop.").font(.caption)
                 #else
-                Text("If Drive does not allow folder selection in Files, open a recording and use Export Text instead. Watch copies are made when the final text reaches this iPhone.").font(.caption)
+                Text("A folder saves one file per session. Watch phrases are added as they reach iPhone, before you tap Stop. iPhone notes are saved on completion.").font(.caption)
                 #endif
-                Button("Choose Google Drive Folder…") { picking = true }
+                Button("Choose Google Drive Folder…") { journal = false; picking = true }
+                #if os(iOS)
+                Text("For a single link in Dot, choose the Brain Watch template or an empty, writable .txt in Drive. All new Watch sessions will append to that file. Leave it unedited. This option skips iPhone notes.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Choose Watch Journal…") { journal = true; picking = true }
+                #endif
             } else {
                 Text(path).font(.caption).textSelection(.enabled)
                 Text(status).font(.caption).foregroundStyle(.secondary)
@@ -159,16 +222,22 @@ public struct DriveExportSection: View {
             Text("To read copies in Dot, connect the same Google Drive account to ChatGPT. Ask Dot to read these files as reference material.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: journal ? [.plainText] : [.folder]) { result in
             Task {
-                do { try await DriveTranscriptCopies.shared.select(result.get()) }
+                do {
+                    #if os(iOS)
+                    try await DriveTranscriptCopies.shared.select(result.get(), watchMode: journal ? .journal : .sessions)
+                    #else
+                    try await DriveTranscriptCopies.shared.select(result.get())
+                    #endif
+                }
                 catch CocoaError.userCancelled {}
                 catch { issue = true }
             }
         }
-        .alert("Cannot access folder", isPresented: $issue) {
+        .alert("Cannot access destination", isPresented: $issue) {
             Button("OK") {}
-        } message: { Text("Choose a writable folder in Google Drive.") }
+        } message: { Text(journal ? "Choose the Brain Watch template or an empty, writable .txt file in Google Drive." : "Choose a writable folder in Google Drive.") }
         .confirmationDialog("Stop saving copies and discard pending exports? Inbox notes and files already saved to Drive will stay in place.", isPresented: $confirm, titleVisibility: .visible) {
             Button("Stop Saving Copies", role: .destructive) { Task { await DriveTranscriptCopies.shared.disable() } }
         }

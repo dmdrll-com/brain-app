@@ -2,6 +2,7 @@ import BrainCore
 import BrainMobileCore
 import Foundation
 import WatchConnectivity
+import UIKit
 
 final class PhoneWatchBridge: NSObject, WCSessionDelegate, @unchecked Sendable {
     var onAudioRecording: (@Sendable (RecordingManifest, URL) -> Void)?
@@ -67,18 +68,46 @@ private struct WatchReply: @unchecked Sendable {
 extension PhoneWatchBridge {
     private static let writer = DispatchQueue(label: "Brain.WatchMarkdown")
 
+    // Let a provider finish after a background WCSession wake. Expiry leaves
+    // the durable queue intact for the next delivery or foreground launch.
+    @MainActor private final class DeliveryTime {
+        private var task = UIBackgroundTaskIdentifier.invalid
+        init() {
+            task = UIApplication.shared.beginBackgroundTask(withName: "Save Watch text") { [weak self] in
+                self?.finish()
+            }
+        }
+        func finish() {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+    }
+
     private func write(_ part: DictationPart, reply: WatchReply? = nil) {
         Task { @MainActor in
             guard let destination = try? RecordingDestinations.inboxFolder() else {
                 reply?.send(Data())
                 return
             }
+            let background = DriveTranscriptCopies.enabled ? DeliveryTime() : nil
             Self.writer.async {
+                var staged = false
+                defer {
+                    Task { @MainActor [staged] in
+                        if staged { await DriveTranscriptCopies.shared.retry() }
+                        background?.finish()
+                    }
+                }
                 do {
                     let scoped = destination.scope?.startAccessingSecurityScopedResource() ?? false
                     defer { if scoped { destination.scope?.stopAccessingSecurityScopedResource() } }
                     try part.write(in: destination.folder)
-                    if part.final, DriveTranscriptCopies.enabled, let text = try? part.completedText(in: destination.folder) {
+                    let copies = DriveTranscriptCopies.shared
+                    if try copies.stageWatch(id: part.id, started: part.created, index: part.index, text: part.text,
+                                             final: part.final, from: part.phraseStart, to: part.phraseEnd) {
+                        staged = true
+                    } else if part.final, DriveTranscriptCopies.enabled, let text = try? part.completedText(in: destination.folder) {
                         Task { await DriveTranscriptCopies.shared.enqueue(id: part.id, started: part.created, source: "Apple Watch", text: text) }
                     }
                     if let reply { reply.send(Data([1])) }
