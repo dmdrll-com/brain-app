@@ -14,7 +14,7 @@ import WatchKit
 final class MobileRecordingController: NSObject, ObservableObject {
     static let shared = MobileRecordingController()
     private var launch = CaptureLaunch()
-    private var foreground = false
+    private var capturePhase: ScenePhase = .background
     @Published private(set) var isRecording = false
     private(set) var recordingStartedAt: ContinuousClock.Instant?
     @Published private(set) var isStarting = false
@@ -59,13 +59,14 @@ final class MobileRecordingController: NSObject, ObservableObject {
     }
 
     func sceneChanged(_ phase: ScenePhase) {
-        foreground = phase == .active
+        capturePhase = phase
         handleCaptureLaunch(request: false)
     }
 
     func handleCaptureLaunch(request: Bool = true) {
         let busy = isStarting || isRecording || finishing || liveBusy
-        if launch.update(request: request, foreground: foreground, busy: busy) { start() }
+        if launch.update(request: request, foreground: capturePhase == .active, busy: busy,
+                         activating: capturePhase == .inactive) { start() }
     }
 
     func toggle() {

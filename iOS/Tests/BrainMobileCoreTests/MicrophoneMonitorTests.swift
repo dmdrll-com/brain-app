@@ -119,3 +119,19 @@ func allDayRussian() throws {
     #expect(launch.update(request: true, foreground: false, busy: false, now: t + .seconds(4)) == false)
     #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(14)) == false)
 }
+
+@Test func actionButtonDuringControlCenterDismissalStartsOnceAndCancelsIfAbandoned() {
+    var launch = CaptureLaunch()
+    let t = ContinuousClock.now
+    #expect(launch.update(request: true, foreground: false, busy: false, activating: true, now: t) == false)
+    #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(21)) == true)
+    #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(22)) == false)
+
+    #expect(launch.update(request: true, foreground: false, busy: false, now: t + .seconds(23)) == false)
+    #expect(launch.update(request: false, foreground: false, busy: false, activating: true, now: t + .seconds(24)) == false)
+    #expect(launch.update(request: false, foreground: false, busy: false, now: t + .seconds(25)) == false)
+    #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(26)) == false)
+
+    #expect(launch.update(request: true, foreground: false, busy: false, activating: true, now: t + .seconds(27)) == false)
+    #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(57)) == false)
+}

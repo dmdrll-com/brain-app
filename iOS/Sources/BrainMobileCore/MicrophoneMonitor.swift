@@ -61,19 +61,32 @@ public struct CaptureMeter: Sendable {
 
 /// A start shortcut can arrive before the iPhone or Watch scene becomes active.
 public struct CaptureLaunch: Sendable {
-    private var requestedAt: ContinuousClock.Instant?
+    private var pending: (time: ContinuousClock.Instant, activating: Bool)?
     public init() {}
 
     public mutating func update(request: Bool, foreground: Bool, busy: Bool,
-                                now: ContinuousClock.Instant = .now) -> Bool {
+                                activating: Bool = false, now: ContinuousClock.Instant = .now) -> Bool {
         if busy {
-            requestedAt = nil
+            pending = nil
             return false
         }
-        if request { requestedAt = now }
-        guard let timestamp = requestedAt, foreground else { return false }
-        requestedAt = nil
-        return timestamp.duration(to: now) < .seconds(10)
+        if request { pending = (now, activating) }
+        guard let launch = pending else { return false }
+
+        // Control Center can hold the newly opened app inactive while dismissing.
+        // Only extend a launch that actually reached the foreground transition.
+        // Going back to the background cancels it, even before the timeout.
+        guard launch.time.duration(to: now) < .seconds(launch.activating ? 30 : 10) else {
+            pending = nil
+            return false
+        }
+        if foreground {
+            pending = nil
+            return true
+        }
+        if activating { pending?.activating = true }
+        else if launch.activating { pending = nil }
+        return false
     }
 }
 
