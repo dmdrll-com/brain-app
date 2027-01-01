@@ -76,7 +76,9 @@ struct RecordingScreenObserver: NSViewRepresentable {
         deinit { NotificationCenter.default.removeObserver(self) }
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); refresh() }
 
-        @objc private func refresh() {
+        // NotificationCenter calls selectors on the posting thread, including
+        // StoreKit workers. Only touch the view inside the main-queue hop.
+        @objc nonisolated private func refresh() {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.changed?(self.window?.screen)

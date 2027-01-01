@@ -124,3 +124,19 @@ struct StatusPanelTests {
         #expect(app.activationPolicy() == .accessory)
     }
 }
+
+@Test @MainActor func screenObserverHandlesBackgroundDefaultsNotifications() async {
+    let observer = RecordingScreenObserver.ScreenView(frame: .zero)
+    var count = 0
+    observer.changed = { _ in
+        MainActor.assertIsolated()
+        count += 1
+    }
+    await Task.detached {
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+    }.value
+    await withCheckedContinuation { done in
+        DispatchQueue.main.async { done.resume() }
+    }
+    withExtendedLifetime(observer) { #expect(count > 0) }
+}

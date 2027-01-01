@@ -232,6 +232,8 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 
 struct BrainTriggerView: View {
     @ObservedObject private var model = BrainTrigger.shared
+    @AppStorage(DriveTranscriptCopies.pathKey) private var drivePath = ""
+    private var driveReady: Bool { !drivePath.isEmpty && DriveTranscriptCopies.verifiedMode }
     @State private var consent = false
     @State private var deleting = false
     var body: some View {
@@ -239,11 +241,15 @@ struct BrainTriggerView: View {
             Section("Automatic alerts") {
                 Text("Notify an assistant after Google Drive confirms the exact text. Watch updates arrive through iPhone. iPhone and Mac send a final update after Stop. Reading requires a separate Drive connection.")
                 Text("Dictation, Drive export and reading on request remain free.")
+                if !driveReady {
+                    Text("Alerts require a direct Google Drive connection. You can subscribe or restore purchases before connecting.")
+                    if drivePath.isEmpty { DriveLoginButton(reconnecting:false) }
+                }
                 if !model.active {
                     ForEach(model.products, id: \.id) { product in
                         Button(product.displayName + " · " + product.displayPrice + (product.id.hasSuffix("monthly") ? " / month" : " / year")) {
                             Task { await model.purchase(product) }
-                        }.disabled(!DriveTranscriptCopies.verifiedMode)
+                        }
                     }
                     Text("Renews automatically until canceled. Buying a plan does not connect an assistant.").font(.footnote)
                 }
@@ -252,8 +258,8 @@ struct BrainTriggerView: View {
                 if !model.status.isEmpty { Text(model.status).font(.footnote) }
             }
             Section("Connect ChatGPT") {
-                if !DriveTranscriptCopies.verifiedMode { Text("Connect Google Drive first, then return here to choose a plan.") }
-                if model.active && DriveTranscriptCopies.verifiedMode {
+                if !driveReady { Text("Connect Google Drive to enable alerts.") }
+                if model.active && driveReady {
                     Button("Create Pairing Code") { consent = true }
                     if !model.code.isEmpty {
                         Text(model.code).font(.body.monospaced()).textSelection(.enabled).privacySensitive()

@@ -3,6 +3,8 @@ import AuthenticationServices
 import Foundation
 import CryptoKit
 import Security
+import SwiftUI
+import os
 
 enum DriveFailure: Error { case signIn, unavailable, remoteChanged, unconfirmed, cancelled }
 
@@ -96,24 +98,70 @@ enum DriveOAuth {
                           "code_challenge": DriveOAuth.base64(Data(SHA256.hash(data: Data(verifier.utf8))))]
             .map { URLQueryItem(name: $0.key, value: $0.value) }
         defer { web = nil }
-        let code: String = try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: url.url!, callbackURLScheme: DriveOAuth.scheme) { callback,error in
-                guard let callback, callback.scheme == DriveOAuth.scheme, callback.host == nil,
-                      callback.path == "/oauthredirect",
-                      let items = URLComponents(url:callback,resolvingAgainstBaseURL:false)?.queryItems,
-                      items.filter({ $0.name == "state" }).map(\.value) == [state],
-                      let code = items.first(where: { $0.name == "code" })?.value else {
-                    continuation.resume(throwing: error ?? DriveFailure.signIn)
-                    return
-                }
-                continuation.resume(returning: code)
-            }
+        guard let requestURL = url.url else { throw DriveFailure.signIn }
+        let code = try await Self.authorizationCode(state:state) { completion in
+            let session = ASWebAuthenticationSession(url:requestURL, callbackURLScheme:DriveOAuth.scheme,
+                                                     completionHandler:completion)
             session.presentationContextProvider = self
             web = session
-            if !session.start() { continuation.resume(throwing: DriveFailure.signIn) }
+            return session.start()
         }
         return try await DriveOAuth.exchange(["code":code, "code_verifier":verifier,
                                                "grant_type":"authorization_code", "redirect_uri":DriveOAuth.redirect])
+    }
+
+    // Safari may return on an XPC queue. The completion must be Sendable,
+    // even if creating the authentication session requires the main actor.
+    static func authorizationCode(
+        state: String, start: (@escaping @Sendable (URL?, Error?) -> Void) -> Bool
+    ) async throws -> String {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+            let pending = OSAllocatedUnfairLock(initialState: Optional(continuation))
+            let complete: @Sendable (URL?, Error?) -> Void = { callback, error in
+                // A failure to start and a late callback may race.
+                guard let reply = pending.withLock({ value in
+                    defer { value = nil }
+                    return value
+                }) else { return }
+                guard error == nil, let callback, callback.scheme == DriveOAuth.scheme,
+                      callback.host == nil, callback.path == "/oauthredirect",
+                      let items = URLComponents(url:callback,resolvingAgainstBaseURL:false)?.queryItems,
+                      items.filter({ $0.name == "state" }).map(\.value) == [state],
+                      !items.contains(where: { $0.name == "error" }),
+                      items.filter({ $0.name == "code" }).count == 1,
+                      let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+                    reply.resume(throwing:error ?? DriveFailure.signIn)
+                    return
+                }
+                reply.resume(returning:code)
+            }
+            if !start(complete) { complete(nil,DriveFailure.signIn) }
+        }
+    }
+}
+
+struct DriveLoginButton: View {
+    let reconnecting: Bool
+    @State private var signingIn = false
+    @State private var signInFailed = false
+
+    var body: some View {
+        Button(reconnecting ? "Reconnect Google Drive…" : "Connect Google Drive…") {
+            signingIn = true
+            Task { @MainActor in
+                defer { signingIn = false }
+                do {
+                    let tokens = try await DriveLogin().login()
+                    try await DriveTranscriptCopies.shared.connect(tokens:tokens)
+                } catch { signInFailed = true }
+            }
+        }
+        .disabled(signingIn)
+        .alert("Google Drive is not connected",isPresented:$signInFailed) {
+            Button("OK") {}
+        } message: {
+            Text("Use a Google account allowed for Brain testing. When reconnecting, choose the original account and keep the Brain folder private.")
+        }
     }
 }
 #endif

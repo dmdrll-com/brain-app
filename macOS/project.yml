@@ -10,7 +10,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     MARKETING_VERSION: "0.5.37"
-    CURRENT_PROJECT_VERSION: "84"
+    CURRENT_PROJECT_VERSION: "86"
     CODE_SIGN_STYLE: Automatic
 packages:
   BrainPackage:
@@ -62,7 +62,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios
         PRODUCT_NAME: Brain
         MARKETING_VERSION: "0.5.37"
-        CURRENT_PROJECT_VERSION: "84"
+        CURRENT_PROJECT_VERSION: "86"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: BrainMac/BrainMac.entitlements
         ENABLE_APP_SANDBOX: YES

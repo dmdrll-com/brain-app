@@ -344,9 +344,9 @@ public actor DriveTranscriptCopies {
 public struct DriveExportSection: View {
     @AppStorage(DriveTranscriptCopies.pathKey) private var path = ""
     @AppStorage(DriveTranscriptCopies.statusKey) private var status = ""
-    @State private var signingIn = false
-    @State private var signInFailed = false
+    #if os(macOS)
     @State private var showTrigger = false
+    #endif
     @State private var picking = false
     @State private var journal = false
     @State private var confirm = false
@@ -357,17 +357,12 @@ public struct DriveExportSection: View {
             if path.isEmpty || DriveTranscriptCopies.verifiedMode {
                 Text("Connect Google to save new transcripts in a private Brain folder and verify each upload. Brain can access only files it creates or you explicitly open with it. No audio is sent.")
                     .font(.caption).foregroundStyle(.secondary)
-                Button(path.isEmpty ? "Connect Google Drive…" : "Reconnect Google Drive…") {
-                    signingIn = true
-                    Task { @MainActor in
-                        defer { signingIn = false }
-                        do {
-                            let tokens = try await DriveLogin().login()
-                            try await DriveTranscriptCopies.shared.connect(tokens:tokens)
-                        } catch { signInFailed = true }
-                    }
-                }.disabled(signingIn)
+                DriveLoginButton(reconnecting: !path.isEmpty)
+                #if os(iOS)
+                NavigationLink("Brain Trigger") { BrainTriggerView() }
+                #else
                 Button("Brain Trigger") { showTrigger = true }
+                #endif
             }
             if path.isEmpty {
                 Text("Alternatively, save copies through a file provider. Folder and journal exports do not send alerts.")
@@ -396,19 +391,16 @@ public struct DriveExportSection: View {
             Text("To read copies in Dot, connect the same Google Drive account to ChatGPT. Ask Dot to read these files as reference material.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+        #if os(macOS)
         .sheet(isPresented:$showTrigger) {
             NavigationStack {
                 BrainTriggerView().toolbar {
                     ToolbarItem(placement:.confirmationAction) { Button("Done") { showTrigger = false } }
                 }
             }
-            #if os(macOS)
             .frame(minWidth:480,minHeight:540)
-            #endif
         }
-        .alert("Google Drive is not connected",isPresented:$signInFailed) {
-            Button("OK") {}
-        } message: { Text("Use a Google account allowed for Brain testing. When reconnecting, choose the original account and keep the Brain folder private.") }
+        #endif
         .fileImporter(isPresented: $picking, allowedContentTypes: journal ? [.plainText] : [.folder]) { result in
             Task {
                 do {
