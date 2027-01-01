@@ -86,33 +86,29 @@ extension PhoneWatchBridge {
 
     private func write(_ part: DictationPart, reply: WatchReply? = nil) {
         Task { @MainActor in
-            guard let destination = try? RecordingDestinations.inboxFolder() else {
-                reply?.send(Data())
-                return
-            }
+            let destination = try? RecordingDestinations.inboxFolder()
             let background = DriveTranscriptCopies.enabled ? DeliveryTime() : nil
             Self.writer.async {
-                var staged = false
+                let scoped = destination?.scope?.startAccessingSecurityScopedResource() ?? false
+                defer { if scoped { destination?.scope?.stopAccessingSecurityScopedResource() } }
+                let copies = DriveTranscriptCopies.shared
+                let result = part.saveOnPhone(in: destination?.folder, copies: copies)
                 defer {
-                    Task { @MainActor [staged] in
-                        if staged { await DriveTranscriptCopies.shared.retry() }
+                    Task { @MainActor in
+                        if result.staged { await copies.retry() }
                         background?.finish()
                     }
                 }
-                do {
-                    let scoped = destination.scope?.startAccessingSecurityScopedResource() ?? false
-                    defer { if scoped { destination.scope?.stopAccessingSecurityScopedResource() } }
-                    try part.write(in: destination.folder)
-                    let copies = DriveTranscriptCopies.shared
-                    if try copies.stageWatch(id: part.id, started: part.created, index: part.index, text: part.text,
-                                             final: part.final, from: part.phraseStart, to: part.phraseEnd) {
-                        staged = true
-                    } else if part.final, DriveTranscriptCopies.enabled, let text = try? part.completedText(in: destination.folder) {
-                        Task { await DriveTranscriptCopies.shared.enqueue(id: part.id, started: part.created, source: "Apple Watch", text: text) }
-                    }
-                    if let reply { reply.send(Data([1])) }
-                    else { WCSession.default.transferUserInfo(["written": part.key]) }
-                } catch { reply?.send(Data()) }
+                guard result.receipt == .saved else {
+                    reply?.send(result.receipt.data)
+                    return
+                }
+                if !result.staged, part.final, DriveTranscriptCopies.enabled, let destination,
+                   let text = try? part.completedText(in: destination.folder) {
+                    Task { await copies.enqueue(id: part.id, started: part.created, source: "Apple Watch", text: text) }
+                }
+                if let reply { reply.send(DictationReceipt.saved.data) }
+                else { WCSession.default.transferUserInfo(["written": part.key]) }
             }
         }
     }

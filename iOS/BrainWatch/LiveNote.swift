@@ -112,6 +112,7 @@ private final class LiveInput: @unchecked Sendable {
     private let archive = SessionArchive()
     @Published private(set) var previous: [SessionReport] = []
     private let reportCheckpoint = "capture.session.checkpoint"
+    private var delivery = DictationDelivery()
     private var inFlight: String?
     private var retry: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
@@ -246,6 +247,7 @@ private final class LiveInput: @unchecked Sendable {
         nextSample = .now + .seconds(3)
     }
 
+    @Published private(set) var deliveryIssue: String?
     @Published var pending = 0
     @Published var text = ""
     @Published var message = ""
@@ -331,13 +333,19 @@ private final class LiveInput: @unchecked Sendable {
         session.transferUserInfo(["dictation": data, "key": key])
     }
 
+    func retryDelivery() {
+        delivery.retryNow()
+        flush()
+    }
+
     func flush() {
         guard ready else { return }
         retry?.cancel()
         do {
             let files = try queue.pending()
             pending = files.count
-            guard let first = files.first else {
+            guard !files.isEmpty else {
+                deliveryIssue = nil
                 if !active && message == "Waiting for iPhone" { message = "Saved to Inbox" }
                 return
             }
@@ -353,6 +361,7 @@ private final class LiveInput: @unchecked Sendable {
                 }
                 return
             }
+            guard let first = delivery.next(in: files) else { return }
             let data = try Data(contentsOf: first)
             let key = first.deletingPathExtension().lastPathComponent
             inFlight = key
@@ -360,10 +369,13 @@ private final class LiveInput: @unchecked Sendable {
             // during the next recording. Keep the callback entry points nonisolated.
             session.sendMessageData(data) { @Sendable reply in
                 Task { @MainActor in
-                    if reply == Data([1]) { self.received(key) }
+                    if reply == DictationReceipt.saved.data { self.received(key) }
                     else if self.inFlight == key {
                         self.inFlight = nil
-                        self.message = "Check Inbox access on iPhone"
+                        let reason = (reply.count == 1 ? reply.first.flatMap(DictationReceipt.init(rawValue:)) : nil) ?? .saveFailed
+                        self.delivery.deferRetry(for: key, receipt: reason)
+                        self.deliveryIssue = reason.message
+                        self.flush()
                     }
                 }
             } errorHandler: { @Sendable _ in
@@ -554,9 +566,10 @@ struct LiveNoteView: View {
                             }
                         }
                     }
-                    if !note.message.isEmpty { Text(note.message) }
+                    if let issue = note.deliveryIssue { Text(issue) }
+                    else if !note.message.isEmpty { Text(note.message) }
                     if !note.interrupted.isEmpty { Text(note.interrupted).font(.caption2) }
-                    if note.pending > 0 { Button("Retry delivery") { note.flush() } }
+                    if note.pending > 0 { Button("Retry delivery") { note.retryDelivery() } }
                 }
             }
         }

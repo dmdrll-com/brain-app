@@ -119,3 +119,46 @@ private struct WatchDriveTest {
     await t.copies.retry()
     #expect(try String(contentsOf: t.file, encoding: .utf8).contains("Queued"))
 }
+
+@Test func missingInboxKeepsWatchCopyAndOnlyStagesForAuthorizedDrive() async throws {
+    let t = WatchDriveTest()
+    defer { t.cleanup() }
+    try t.prepare()
+    let copies = t.copies
+    let grant = UUID()
+    let id = UUID()
+    let queue = DictationQueue(root: t.root.appending(path: "Watch"))
+    let now = Date()
+    let first = DictationPart(id: id, created: now, index: 0, text: "First", final: false)
+    let second = DictationPart(id: id, created: now, index: 1, text: "Second", final: false)
+    #expect(first.saveOnPhone(in: nil, copies: copies).receipt == .folderUnavailable)
+    try await copies.select(t.drive, watchMode: .sessions)
+    let folderPart = DictationPart(id: UUID(), created: Date(), index: 0, text: "Local", final: false)
+    #expect(!folderPart.saveOnPhone(in: nil, copies: copies).staged)
+    try await copies.activate(id: grant, cloud: "fixture", api: DriveRemote(id: grant), since: now)
+    let older = DictationPart(id: UUID(), created: .distantPast, index: 0, text: "Older", final: true)
+    #expect(!older.saveOnPhone(in: nil, copies: copies).staged)
+    var delivery = DictationDelivery()
+    for part in [first, second] {
+        try queue.save(part, sealed: true)
+        let pending = try queue.pending()
+        #expect(delivery.next(in: pending)?.deletingPathExtension().lastPathComponent == part.key)
+        let result = part.saveOnPhone(in: nil, copies: copies)
+        #expect(result.staged && result.receipt == .inboxPending)
+        #expect(result.receipt.data != Data([1]))
+        delivery.deferRetry(for: part.key, receipt: result.receipt)
+    }
+    let pending = try queue.pending()
+    #expect(pending.count == 2)
+    #expect(delivery.next(in: pending) == nil)
+    delivery.retryNow()
+    for part in [first, second] {
+        let result = part.saveOnPhone(in: t.inbox, copies: copies)
+        #expect(result.receipt == .saved)
+        try queue.acknowledge(part.key)
+    }
+    #expect(try queue.pending().isEmpty)
+    let folder = t.root.appending(path: "Pending/\(grant.uuidString)")
+    let staged = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+    #expect(staged.filter { $0.hasSuffix(".watch") }.count == 2)
+}

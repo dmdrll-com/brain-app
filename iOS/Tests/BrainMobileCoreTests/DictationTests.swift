@@ -44,3 +44,56 @@ import BrainMobileCore
     try last.write(in: folder)
     #expect(try last.completedText(in: folder) == "Первый фрагмент.\n\nВторой.")
 }
+
+@Test func unavailableWatchSessionDoesNotBlockLiveDictation() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let queue = DictationQueue(root: root.appendingPathComponent("Watch"))
+    let inbox = root.appendingPathComponent("Inbox")
+    let old = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+    let live = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+    let start = Date()
+    func part(_ session: UUID, _ n: Int) -> DictationPart {
+        DictationPart(id: session, created: start, index: n, text: "Test \(n)", final: n == 2)
+    }
+    for i in 1...2 { try queue.save(part(old, i), sealed: true) }
+    for i in 0...2 { try queue.save(part(live, i), sealed: true) }
+    var delivery = DictationDelivery()
+    let now = ContinuousClock.now
+    func next(after seconds: Int) throws -> DictationPart? {
+        guard let file = delivery.next(in: try queue.pending(), now: now.advanced(by: .seconds(seconds))) else { return nil }
+        return try JSONDecoder().decode(DictationPart.self, from: Data(contentsOf: file))
+    }
+    let first = try #require(try next(after: 0))
+    #expect(first == part(old, 1))
+    do {
+        try first.write(in: inbox)
+        Issue.record("A missing first part should fail")
+    } catch { #expect(DictationReceipt.failure(error) == .previousPartMissing) }
+    delivery.deferRetry(for: first.key, receipt: .previousPartMissing, now: now)
+    for i in 0...2 {
+        let fresh = try #require(try next(after: i + 1))
+        #expect(fresh == part(live, i))
+        try fresh.write(in: inbox)
+        try queue.acknowledge(fresh.key)
+    }
+    #expect(try next(after: 59) == nil)
+    #expect(try queue.pending().count == 2)
+    #expect(try next(after: 60) == first)
+    delivery.deferRetry(for: first.key, receipt: .previousPartMissing, now: now)
+    delivery.retryNow()
+    #expect(try next(after: 1) == first)
+    try part(old, 0).write(in: inbox)
+    for i in 1...2 {
+        let retry = try #require(try next(after: i))
+        #expect(retry == part(old, i))
+        try retry.write(in: inbox)
+        try queue.acknowledge(retry.key)
+    }
+    #expect(try queue.pending().isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).count == 2)
+    #expect(DictationReceipt.saved.data == Data([1]))
+    #expect(DictationReceipt.failure(CocoaError(.fileWriteNoPermission)) == .folderUnavailable)
+    #expect(DictationReceipt.failure(CocoaError(.fileWriteOutOfSpace)) == .storageFull)
+    #expect(DictationReceipt.failure(CocoaError(.fileReadCorruptFile)) == .noteChanged)
+}

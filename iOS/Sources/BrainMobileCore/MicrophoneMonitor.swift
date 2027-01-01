@@ -59,7 +59,7 @@ public struct CaptureMeter: Sendable {
     }
 }
 
-/// WidgetKit may deliver the URL before the Watch scene is active.
+/// A start shortcut can arrive before the iPhone or Watch scene becomes active.
 public struct CaptureLaunch: Sendable {
     private var requestedAt: ContinuousClock.Instant?
     public init() {}

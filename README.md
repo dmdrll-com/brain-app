@@ -54,7 +54,7 @@ On Apple Watch, open Inbox from the top right. The complication opens Brain. Tap
 
 The Watch seals text near pauses after 15 seconds or at 30 seconds, and flushes the last segment on Stop. A local queue keeps unacknowledged text while disconnected. The paired phone writes one Markdown file per session to its configured Inbox. To retry, open Brain on both devices and check the pending count in Watch settings. Keep the file in place and preserve its receipt comment until delivery finishes. The phone confirms a local write. iCloud Drive controls subsequent synchronization.
 
-On supported iPhones and Apple Watch Ultra, assign **Record in Brain** through **Settings → Action Button → Shortcut**. Running the shortcut during dictation leaves the session running.
+On a supported iPhone or Apple Watch Ultra, choose **Settings → Action Button → Shortcut → Brain → Start Transcription** on each device. On iPhone, press and hold the Action Button. On Apple Watch, press it once. Allow microphone access on first use. Pressing again keeps the current transcription running. Tap the center button in Brain to stop.
 
 ## Google Drive and Brain MCP
 

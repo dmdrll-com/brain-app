@@ -1,29 +1,17 @@
 import AppIntents
-import BrainCore
-import BrainMobileCore
-import Foundation
-#if os(iOS)
-import UIKit
-#else
-import WatchKit
-#endif
 
-struct RecordVoiceCommandIntent: AppIntent {
-    static let title: LocalizedStringResource = "Record in Brain"
+// Keep the original identifier so existing Shortcuts and button assignments survive updates.
+struct RecordVoiceCommandIntent: AudioRecordingIntent {
+    static let title: LocalizedStringResource = "Start Transcription"
     static let description = IntentDescription(
-        "Start local transcription."
+        "Start transcribing on this device. Running again leaves the current transcription active."
     )
     static let openAppWhenRun = true
 
     @MainActor
     func perform() async throws -> some IntentResult {
         #if os(iOS)
-        let active = UIApplication.shared.applicationState == .active
-        if active { MobileRecordingController.shared.start() }
-        else {
-            let key = MobileRecordingController.pendingStartKey
-            UserDefaults.standard.set(Date(), forKey: key)
-        }
+        MobileRecordingController.shared.handleCaptureLaunch()
         #else
         LiveNote.shared.handleCaptureLaunch()
         #endif
@@ -35,8 +23,8 @@ struct BrainAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: RecordVoiceCommandIntent(),
-            phrases: ["Record in \(.applicationName)"],
-            shortTitle: "Record in Brain",
+            phrases: ["Start transcription in \(.applicationName)", "Record in \(.applicationName)"],
+            shortTitle: "Start Transcription",
             systemImageName: "mic.circle.fill"
         )
     }

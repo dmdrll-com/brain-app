@@ -1,4 +1,7 @@
 import Foundation
+#if os(iOS) || os(macOS)
+import BrainCore
+#endif
 
 /// Each sealed segment is immutable. A retry always carries the same key and content.
 public struct DictationPart: Codable, Sendable, Equatable {
@@ -127,3 +130,86 @@ public struct DictationQueue: Sendable {
         try FileManager.default.removeItem(at: file)
     }
 }
+
+/// A negative phone reply must not block another recording. Keep every
+/// unacknowledged part on disk, including later parts of the rejected session.
+public struct DictationDelivery: Sendable {
+    private var retryAt: [String: ContinuousClock.Instant] = [:]
+
+    public init() {}
+
+    public mutating func deferRetry(for key: String, receipt: DictationReceipt, now: ContinuousClock.Instant = .now) {
+        // The phone already has this part in its durable Drive queue. Let the
+        // next phrase through, but retain the original until Markdown succeeds.
+        let blocked = receipt == .inboxPending ? key : String(key.prefix(36))
+        retryAt[blocked] = now.advanced(by: .seconds(60))
+    }
+
+    public mutating func retryNow() { retryAt.removeAll() }
+
+    public mutating func next(in files: [URL], now: ContinuousClock.Instant = .now) -> URL? {
+        retryAt = retryAt.filter { $0.value > now }
+        return files.first {
+            let key = $0.deletingPathExtension().lastPathComponent
+            return retryAt[String(key.prefix(36))] == nil && retryAt[key] == nil
+        }
+    }
+}
+
+/// Only 'saved' acknowledges a part. Older watches keep any other reply pending.
+public enum DictationReceipt: UInt8, Sendable {
+    case saved = 1, folderUnavailable, previousPartMissing, noteChanged, storageFull, driveQueue, saveFailed, inboxPending
+
+    public var data: Data { Data([rawValue]) }
+
+    public static func failure(_ error: Error) -> Self {
+        let error = error as NSError
+        guard error.domain == NSCocoaErrorDomain else { return .saveFailed }
+        switch CocoaError.Code(rawValue: error.code) {
+        case .fileNoSuchFile, .fileReadNoSuchFile: return .previousPartMissing
+        case .fileReadCorruptFile, .fileWriteFileExists: return .noteChanged
+        case .fileReadNoPermission, .fileWriteNoPermission: return .folderUnavailable
+        case .fileWriteOutOfSpace: return .storageFull
+        default: return .saveFailed
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .saved: "Saved to Inbox"
+        case .folderUnavailable: "Check Inbox access on iPhone"
+        case .previousPartMissing: "Earlier Watch text missing in Inbox. Check the original folder on iPhone."
+        case .noteChanged: "Watch note changed. Check the original note on iPhone."
+        case .storageFull: "Free up storage on iPhone"
+        case .driveQueue: "Inbox saved. Check Drive copies on iPhone."
+        case .saveFailed: "iPhone could not save a part. Text kept on Watch."
+        case .inboxPending: "Queued for Drive. Inbox copy pending on iPhone."
+        }
+    }
+}
+
+#if os(iOS) || os(macOS)
+extension DictationPart {
+    /// Called on the serial phone writer, with the selected folder's scope active.
+    /// Only the original Watch text can enter a previously authorized Drive queue.
+    public func saveOnPhone(in inbox: URL?, copies: DriveTranscriptCopies) -> (receipt: DictationReceipt, staged: Bool) {
+        let local: DictationReceipt
+        if let inbox {
+            do {
+                try write(in: inbox)
+                local = .saved
+            } catch { local = .failure(error) }
+        } else {
+            local = .folderUnavailable
+        }
+        do {
+            let staged = try copies.stageWatch(id: id, started: created, index: index, text: text,
+                                               final: final, from: phraseStart, to: phraseEnd,
+                                               requireVerifiedDrive: local != .saved)
+            return (staged && local != .saved ? .inboxPending : local, staged)
+        } catch {
+            return (local == .saved ? .driveQueue : local, false)
+        }
+    }
+}
+#endif

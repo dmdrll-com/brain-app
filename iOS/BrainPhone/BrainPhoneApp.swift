@@ -23,13 +23,15 @@ struct BrainPhoneApp: App {
         WindowGroup {
             PhoneRootView(controller: controller)
         }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            MobileRecordingController.shared.sceneChanged(phase)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await DriveTranscriptCopies.shared.retry() }
                 BrainTrigger.start()
                 controller.resumeWatchRecordings()
                 MobileRecordingController.shared.resumePending()
-                MobileRecordingController.shared.consumeShortcut()
             }
         }
     }
@@ -179,7 +181,6 @@ private struct PhoneRootView: View {
                 .task {
                     controller.resumeWatchRecordings()
                     recording.resumePending()
-                    recording.consumeShortcut()
                 }
                 .onOpenURL { url in
                     guard url.scheme == "brain" else { return }

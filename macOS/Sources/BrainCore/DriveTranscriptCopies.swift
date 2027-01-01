@@ -241,10 +241,11 @@ public actor DriveTranscriptCopies {
     // Called on the phone's serial Inbox writer before acknowledging Watch.
     // Never wait for a network-backed file coordinator on that queue.
     public nonisolated func stageWatch(id: UUID, started: Date, index: Int, text: String, final: Bool,
-                                       from: Date?, to: Date?) throws -> Bool {
+                                       from: Date?, to: Date?, requireVerifiedDrive: Bool = false) throws -> Bool {
         staging.lock()
         defer { staging.unlock() }
-        guard let grant = destination, grant.watchMode != nil, started >= grant.since else { return false }
+        guard let grant = destination, grant.watchMode != nil, started >= grant.since,
+              !requireVerifiedDrive || grant.cloud != nil else { return false }
         guard (0..<1_000_000_000_000).contains(index), text.utf8.count < 48000,
               final || !text.isEmpty else { throw CocoaError(.fileWriteUnknown) }
         let phrase = DriveWatchPhrase(id: id, started: started, index: index, text: text, final: final, from: from, to: to)

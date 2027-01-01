@@ -34,7 +34,7 @@ import Testing
     #expect(meter.seconds == before + 1)
 }
 
-@Test func widgetLaunchWaitsForForegroundAndDoesNotToggle() {
+@Test func actionButtonWaitsForForegroundAndDoesNotToggle() {
     var gate = CaptureLaunch()
     #expect(gate.update(request: false, foreground: true, busy: false) == false)
     #expect(gate.update(request: true, foreground: false, busy: false) == false)
@@ -45,7 +45,7 @@ import Testing
     #expect(gate.update(request: true, foreground: true, busy: false) == true)
 }
 
-@Test func staleWidgetRequestDoesNotStartLater() {
+@Test func staleActionButtonRequestDoesNotStartLater() {
     var gate = CaptureLaunch()
     let start = ContinuousClock.now
     #expect(gate.update(request: true, foreground: false, busy: false, now: start) == false)
@@ -105,4 +105,17 @@ func allDayRussian() throws {
     #expect(frames < samples.count / 2)
     #expect(lines.count == 2)
     #expect(lines.allSatisfy { $0.contains("сегодня") && $0.contains("пятниц") })
+}
+
+@Test func actionButtonCoalescesLaunchAndNeverQueuesARestartWhileBusy() {
+    var launch = CaptureLaunch()
+    let t = ContinuousClock.now
+    for _ in 0..<2 {
+        #expect(launch.update(request: true, foreground: false, busy: false, now: t) == false)
+    }
+    #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(1)) == true)
+    #expect(launch.update(request: true, foreground: false, busy: true, now: t + .seconds(2)) == false)
+    #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(3)) == false)
+    #expect(launch.update(request: true, foreground: false, busy: false, now: t + .seconds(4)) == false)
+    #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(14)) == false)
 }

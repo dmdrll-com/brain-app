@@ -13,7 +13,8 @@ import WatchKit
 @MainActor
 final class MobileRecordingController: NSObject, ObservableObject {
     static let shared = MobileRecordingController()
-    nonisolated static let pendingStartKey = "brain.recording.pending-start"
+    private var launch = CaptureLaunch()
+    private var foreground = false
     @Published private(set) var isRecording = false
     private(set) var recordingStartedAt: ContinuousClock.Instant?
     @Published private(set) var isStarting = false
@@ -57,10 +58,14 @@ final class MobileRecordingController: NSObject, ObservableObject {
         })
     }
 
-    func consumeShortcut() {
-        guard let requested = UserDefaults.standard.object(forKey: Self.pendingStartKey) as? Date else { return }
-        UserDefaults.standard.removeObject(forKey: Self.pendingStartKey)
-        if (0..<10).contains(Date().timeIntervalSince(requested)) { start() }
+    func sceneChanged(_ phase: ScenePhase) {
+        foreground = phase == .active
+        handleCaptureLaunch(request: false)
+    }
+
+    func handleCaptureLaunch(request: Bool = true) {
+        let busy = isStarting || isRecording || finishing || liveBusy
+        if launch.update(request: request, foreground: foreground, busy: busy) { start() }
     }
 
     func toggle() {
