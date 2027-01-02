@@ -249,7 +249,7 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
         showControls?()
         let alert = NSAlert()
         alert.messageText = "Quit Brain with unfinished work?"
-        alert.informativeText = "Recording or processing is still in progress. Brain will try to save and recover unfinished work after you reopen it. Some audio or results may be lost."
+        alert.informativeText = "Brain is still transcribing. If you quit now, the last few words or other unsaved changes may be lost."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Quit Anyway")
         quitWarning = alert
@@ -776,15 +776,17 @@ private struct BrainSettingsView: View {
                         get: { meeting.enabledWebServices.contains(service) },
                         set: { meeting.setWebAutomation(service, enabled: $0) }))
                 }
-                Text("For Zoom Web, Telegram Web and Teams Web, also allow the site in the Brain extension and reload the tab. Chrome audio can include other tabs.")
+                Text("For web calls, connect the Brain extension in Chrome. For Zoom, Telegram and Teams, allow the site and reload the tab. Audio from other tabs may be included.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("FaceTime", isOn: Binding(get: { meeting.faceTimeAutomationEnabled },
                     set: { meeting.setAutomaticNativeCallRecording(.faceTime, enabled: $0) }))
+                Text("Keep the FaceTime window visible until transcription starts. Brain uses Screen Recording access to recognize call controls locally. It keeps window images in memory only.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Zoom", isOn: Binding(get: { meeting.zoomAutomationEnabled },
                     set: { meeting.setAutomaticNativeCallRecording(.zoom, enabled: $0) }))
                 Toggle("Telegram", isOn: Binding(get: { meeting.telegramAutomationEnabled },
                     set: { meeting.setAutomaticNativeCallRecording(.telegram, enabled: $0) }))
-                Text("FaceTime uses local recognition of Join and Waiting for Others in its window, with existing Screen Recording access. Window images and recognized text stay in memory. Keep the call window visible until transcription starts. Zoom and Telegram start after three seconds of simultaneous microphone and output activity. Audio device tests can also trigger transcription. New sessions save text and metadata only.")
+                Text("For Zoom and Telegram, Brain starts after three seconds of simultaneous microphone and speaker activity. Testing your audio can also start a transcript.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !meeting.nativeCallAutomationStatus.isEmpty {
                     Text(meeting.nativeCallAutomationStatus).font(.caption).foregroundStyle(.secondary)
@@ -792,9 +794,9 @@ private struct BrainSettingsView: View {
             }
             Section {
                 Toggle("Open Brain at Login", isOn: Binding(get: { launchAtLogin.isEnabled }, set: { launchAtLogin.setEnabled($0) }))
-                LabeledContent("Recording access", value: meeting.recordingPermissionsReady ? "Ready" : "Setup needed")
+                LabeledContent("Audio access", value: meeting.recordingPermissionsReady ? "Ready" : "Setup needed")
                 if !meeting.recordingPermissionsReady {
-                    Button("Allow recording access…") { Task {
+                    Button("Allow audio access…") { Task {
                         await LocalMeetingCaptureService.requestAutomaticRecordingPermissions()
                         await meeting.checkMeetConnection()
                     } }
@@ -962,7 +964,7 @@ private struct TranscriptionModelSection: View {
     var body: some View {
         Section("Transcription") {
             Text("Telegram TinyASR")
-            Text("Russian, English and Ukrainian. Recognition runs on this device.").font(.caption)
+            Text("Brain transcribes English, Russian and Ukrainian on this device. Only text and session details are saved.").font(.caption)
             Link("GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain-app")!)
             Link("Privacy and support", destination: URL(string: "https://brain.dmdrll.com/privacy")!)
         }

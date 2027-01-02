@@ -108,8 +108,8 @@ Drive files intact. The journal option exports only Watch sessions.
 
 ### Opt-in assistant alerts
 
-In **Settings → Brain MCP → Subscription**, the [ChatGPT Plugin](https://chatgpt.com/plugins/google-drive)
-and [Claude Connector](https://claude.com/marketplace/plugins/google-drive) open the
+In **Settings → Brain MCP → Subscription**, the [Google Drive for ChatGPT](https://chatgpt.com/plugins/google-drive)
+and [Google Drive for Claude](https://claude.com/marketplace/plugins/google-drive) open the
 official Google Drive integration for each assistant. These links let users set
 up reading on request. Automatic alerts require a separate ChatGPT connection
 to `https://brain.dmdrll.com/mcp` and explicit consent. In [ChatGPT Plugins](https://chatgpt.com/plugins),

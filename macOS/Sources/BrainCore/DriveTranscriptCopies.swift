@@ -468,7 +468,7 @@ public struct DriveExportSection: View {
             if path.isEmpty {
                 LabeledContent("Inbox") {
                     Menu("Google Drive/Brain") {
-                        Text("Connect to save text and enable verified updates.")
+                        Text("Connect to save new transcripts to Google Drive.")
                         Button("Choose Google Drive Folder…") { journal = false; picking = true }
                         #if os(iOS)
                         Button("Choose Watch Journal…") { journal = true; picking = true }
@@ -505,7 +505,7 @@ public struct DriveExportSection: View {
             Button("Disconnect", role: .destructive) { Task { await DriveTranscriptCopies.shared.disable() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Pending exports will be discarded and MCP alerts will stop on this device. Inbox notes and files already in Drive will stay in place.")
+            Text("This discards pending uploads and stops alerts on this device. Your Inbox and existing Drive files stay in place.")
         }
         BrainTriggerView()
     }

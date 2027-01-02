@@ -210,7 +210,7 @@ private struct RecordingSettingsView: View {
                 Section("Apple Watch") {
                     NavigationLink("Session History") { WatchSessionHistory() }
                 }
-                Section("Recordings") {
+                Section("Past sessions") {
                     ForEach(recording.recordings) { record in
                         NavigationLink {
                             ScrollView {
@@ -248,7 +248,7 @@ private struct RecordingSettingsView: View {
                                 .safeAreaInset(edge: .bottom) {
                                     if [.pending, .interrupted, .failed].contains(record.state) ||
                                         (record.state == .complete && !record.exported) {
-                                        Button("Retry transcription / export") {
+                                        Button("Retry transcription and export") {
                                             recording.retry(record.id)
                                         }.padding()
                                     } else if record.state == .complete,
@@ -316,7 +316,7 @@ private struct TranscriptionModelSection: View {
     var body: some View {
         Section("Transcription") {
             Text("Telegram TinyASR")
-            Text("Russian, English and Ukrainian. Recognition runs on this device.").font(.caption)
+            Text("Brain transcribes English, Russian and Ukrainian on this device. Only text and session details are saved.").font(.caption)
             Link("GPL v3+ · Source code", destination: URL(string: "https://github.com/dmdrll-com/brain-app")!)
             Link("Privacy and support", destination: URL(string: "https://brain.dmdrll.com/privacy")!)
         }

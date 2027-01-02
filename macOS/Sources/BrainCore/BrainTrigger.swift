@@ -500,7 +500,7 @@ struct BrainTriggerView: View {
     var body: some View {
         Section("Brain MCP") {
             Button { plans = true } label: {
-                LabeledContent("Subscription", value: model.planLabel)
+                LabeledContent("Subscription") { Text(LocalizedStringKey(model.planLabel)) }
             }
             .accessibilityIdentifier("brain.mcp.subscription")
             .sheet(isPresented: $plans) { subscription }
@@ -509,7 +509,7 @@ struct BrainTriggerView: View {
                 LabeledContent("Signed in with", value: model.linked.map {
                     $0 == "google" ? "Google" : "Apple"
                 }.joined(separator: ", "))
-                LabeledContent("ChatGPT", value: model.chatConnected ? "Connected" : "Not connected")
+                LabeledContent("ChatGPT") { Text(model.chatConnected ? "Connected" : "Not connected") }
             } else if model.identityChecked {
                 if choosingProvider {
                     Button("Sign in with Apple") {
@@ -522,7 +522,7 @@ struct BrainTriggerView: View {
                     }
                     Button("Cancel") { choosingProvider = false }
                 } else {
-                    Button("Connect") { choosingProvider = true }
+                    Button("Connect Brain MCP") { choosingProvider = true }
                         .accessibilityIdentifier("brain.mcp.connect")
                         .disabled(model.busy)
                 }
@@ -538,7 +538,7 @@ struct BrainTriggerView: View {
             if !model.linked.isEmpty && driveReady && model.active && !model.connected {
                 Button("Enable Transcript Alerts") { consent = true }
             }
-            LabeledContent("Status", value: state)
+            LabeledContent("Status") { Text(LocalizedStringKey(state)) }
                 .accessibilityIdentifier("brain.mcp.status")
             if !model.status.isEmpty { Text(model.status).font(.caption).foregroundStyle(.secondary) }
             if !model.linked.isEmpty || (model.connected && !model.identityChecked) {
@@ -562,8 +562,15 @@ struct BrainTriggerView: View {
         .onChange(of: phase) { _, phase in
             if phase == .active && !model.busy { Task { await model.refresh() } }
         }
-        .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new sessions on this device and its paired Watch? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
+        .confirmationDialog("Enable transcript alerts?", isPresented: $consent, titleVisibility: .visible) {
             Button("Allow Transcript Alerts") { Task { await model.enableAlerts() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            #if os(iOS)
+            Text("For new iPhone, iPad and paired Watch sessions, Brain and connected assistants receive a session ID, update time, part number and end flag after Google Drive confirms the save. Alerts contain no audio or transcript text.")
+            #else
+            Text("For new sessions on this Mac, Brain and connected assistants receive a session ID, update time, part number and end flag after Google Drive confirms the save. Alerts contain no audio or transcript text.")
+            #endif
         }
     }
 
@@ -571,7 +578,8 @@ struct BrainTriggerView: View {
         NavigationStack {
             Form {
                 Section("Subscription") {
-                    LabeledContent("Status", value: model.planLabel)
+                    Text("Subscribe for automatic alerts in ChatGPT. Transcription and Google Drive export are free.").font(.callout)
+                    LabeledContent("Status") { Text(LocalizedStringKey(model.planLabel)) }
                     if model.active, let date = model.validUntil {
                         LabeledContent("Access through", value: date.formatted(date: .abbreviated, time: .shortened))
                     }
@@ -579,7 +587,7 @@ struct BrainTriggerView: View {
                         LabeledContent("App Store", value: store == "USA" ? "United States" : store)
                     }
                     if model.isTestFlightAccount {
-                        Text("TestFlight uses Apple’s sandbox. Test purchases are free. The test storefront may differ from your regular App Store.").font(.footnote)
+                        Text("TestFlight purchases are free. Apple’s test store may show a different currency.").font(.footnote)
                     }
                     if !model.active && model.checked && !model.checking {
                         if model.products.isEmpty {
@@ -587,8 +595,8 @@ struct BrainTriggerView: View {
                         }
                         ForEach(model.products, id: \.id) { product in
                             let monthly = product.id.hasSuffix(".monthly")
-                            let plan = monthly ? "Brain MCP Monthly" : "Brain MCP Yearly"
-                            Button(plan + " · " + product.displayPrice + (monthly ? " / month" : " / year")) {
+                            let plan = monthly ? String(localized: "Brain MCP Monthly") : String(localized: "Brain MCP Yearly")
+                            Button(plan + " · " + product.displayPrice + (monthly ? String(localized: " / month") : String(localized: " / year"))) {
                                 Task { await model.purchase(product) }
                             }
                         }
@@ -604,9 +612,9 @@ struct BrainTriggerView: View {
                     Link("Terms of Use", destination: URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
                 }
                 Section("Brain MCP") {
-                    Text("Alerts notify ChatGPT after Drive confirms a new transcript or update. Connect the same Google Drive account to ChatGPT to read files.")
-                    Link("ChatGPT Plugin", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
-                    Link("Claude Connector", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)
+                    Text("Brain MCP alerts ChatGPT when Google Drive confirms a new transcript or update. To let ChatGPT read the text, connect the same Drive account in ChatGPT.")
+                    Link("Google Drive for ChatGPT", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
+                    Link("Google Drive for Claude", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)
                     Text(verbatim: "https://brain.dmdrll.com/mcp").font(.callout.monospaced()).textSelection(.enabled)
                     Button("Delete Brain MCP Data", role: .destructive) { deleting = true }
                         .confirmationDialog("Delete sign-in links, alerts and billing records? This keeps your Drive files and does not cancel your App Store subscription.", isPresented: $deleting, titleVisibility: .visible) {
