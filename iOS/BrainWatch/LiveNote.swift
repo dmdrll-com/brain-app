@@ -1,3 +1,4 @@
+import notify
 @preconcurrency import AVFoundation
 import BrainCore
 import BrainMobileCore
@@ -118,11 +119,12 @@ private final class LiveInput: @unchecked Sendable {
     private func submit(_ part: DictationPart) {
         guard let direct else { flush(); return }
         verifying.insert(part.key)
-        direct.submit(part, queue: queue) { [weak self] proof in
+        direct.submit(part, queue: queue) { [weak self] proof, reason in
             guard let self else { return }
             if self.id == part.id, self.active {
                 self.stats.record(driveSeconds: proof.map { $0.verifiedAt.timeIntervalSince(part.phraseEnd ?? part.created) },
-                                  accepted: proof?.alerted == true)
+                                  accepted: proof?.alerted == true, part: part.index + 1, reason: reason,
+                                  elapsed: Date().timeIntervalSince(part.phraseEnd ?? part.created))
             }
             self.verifying.remove(part.key)
             self.flush()
@@ -312,21 +314,43 @@ private final class LiveInput: @unchecked Sendable {
 
     private var launch = CaptureLaunch()
     private var capturePhase: ScenePhase = .background
+    private var actionObserver: Int32 = 0
+    private var startScheduled = false
+    var startInProgress: Bool { active || startScheduled || launch.hasRequest }
+    var microphoneRunning: Bool { active && engine?.isRunning == true }
+
+    private func receiveControlPress() {
+        guard WatchTranscriptionAction.consume() else { return }
+        handleActionButton()
+    }
 
     func sceneChanged(_ phase: ScenePhase) {
         capturePhase = phase
-        if phase == .active { activate() }
+        if phase == .active {
+            activate()
+            if actionObserver == 0 {
+                notify_register_dispatch(WatchTranscriptionAction.notification, &actionObserver, .main) { [weak self] _ in
+                    Task { @MainActor in self?.receiveControlPress() }
+                }
+            }
+            receiveControlPress()
+        }
         handleCaptureLaunch(request: false)
         if phase == .active { flush(); bridge.sendReports() }
     }
 
-    func handleActionButton() {
-        // Query the actual recorder, never the extension's cached display value.
-        switch CaptureLaunch.watchPress(active: active, finishing: finishing) {
+    @discardableResult
+    func handleActionButton() -> CaptureLaunch.Action {
+        let action = CaptureLaunch.watchPress(active: startInProgress, finishing: finishing)
+        switch action {
         case .start: handleCaptureLaunch()
-        case .stop: stop()
+        case .stop:
+            launch = CaptureLaunch()
+            startScheduled = false
+            stop()
         case .ignore: break
         }
+        return action
     }
 
     func handleCaptureLaunch(request: Bool = true) {
@@ -340,7 +364,13 @@ private final class LiveInput: @unchecked Sendable {
         guard !active, !finishing else { return }
         activate()
         guard ready, !finishing else { return }
-        Task { await start(UserDefaults.standard.string(forKey: "watch.live.language") ?? "ru") }
+        guard !startScheduled else { return }
+        startScheduled = true
+        Task {
+            guard startScheduled else { return }
+            startScheduled = false
+            await start(UserDefaults.standard.string(forKey: "watch.live.language") ?? "ru")
+        }
     }
 
     private func persist(_ value: String, sealed: Bool, final: Bool = false) throws {
@@ -375,7 +405,7 @@ private final class LiveInput: @unchecked Sendable {
 
     private func scheduleRetry() {
         retry?.cancel()
-        let delay = retrySeconds
+        let delay = active && WCSession.default.isReachable ? min(3, retrySeconds) : retrySeconds
         retrySeconds = min(60, delay * 2)
         retry = Task {
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -389,7 +419,7 @@ private final class LiveInput: @unchecked Sendable {
         inFlight = nil
         // Only a direct request can mark the first outstanding part.
         if let original = try? Data(contentsOf: file) { enqueue(key, original) }
-        delivery.deferTransport(for: key, seconds: retrySeconds)
+        delivery.deferTransport(for: key, seconds: active ? min(3, retrySeconds) : retrySeconds)
         if WCSession.default.isReachable && active { flush() }
         else { scheduleRetry() }
     }
@@ -436,7 +466,7 @@ private final class LiveInput: @unchecked Sendable {
                 scheduleRetry()
                 return
             }
-            let data = try queue.directPayload(for: first, pending: files)
+            let data = try queue.directPayload(for: first, pending: all)
             let key = first.deletingPathExtension().lastPathComponent
             inFlight = key
             let token = UUID()

@@ -25,6 +25,7 @@ enum DriveOAuth {
     static let http: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         #if os(watchOS)
+        configuration.networkServiceType = .responsiveData
         configuration.timeoutIntervalForResource = 8
         configuration.waitsForConnectivity = false
         #endif

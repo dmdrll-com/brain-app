@@ -297,3 +297,76 @@ private actor SignalFixture {
     #expect(!phone.valid(grant))
     await #expect(throws: DriveFailure.self) { _ = try await phone.liveGrant(for: request) }
 }
+
+@Test func watchLiveRegainsTheSameFileOnlyAfterPhoneConfirmsThePrefix() async throws {
+    let drive = FakeDrive(), signals = SignalFixture(), account = UUID(), id = UUID()
+    let folder = FileManager.default.temporaryDirectory.appending(path: account.uuidString)
+    defer {
+        try? FileManager.default.removeItem(at: folder)
+        UserDefaults.standard.removePersistentDomain(forName: account.uuidString)
+    }
+    let start = Date()
+    let api = DriveRemote(id: account, tokens: .init(access_token: "fixture", refresh_token: nil, expires_in: 3600),
+                          transport: { try await drive.call($0) })
+    let phone = DriveTranscriptCopies(root: folder, suite: account.uuidString, alert: { await drive.publish($0) })
+    try await phone.activate(id: account, cloud: "folder", api: api, since: start)
+    var prefix = WatchDrivePrefix(session: id, started: start)
+    let initial = try await phone.liveGrant(for: prefix.request(file: nil))
+    let hanging = WatchDriveStream(initial, transport: { request in
+        try await Task.sleep(for: .seconds(10))
+        return try await drive.call(request)
+    })
+    let startWait = ContinuousClock.now
+    await #expect(throws: URLError.self) {
+        _ = try await WatchDeliveryBudget.run(until: .now + .milliseconds(50)) {
+            try await hanging.write(index: 0, text: "first", final: false, from: start, to: start)
+        }
+    }
+    #expect(startWait.duration(to: .now) < .seconds(2))
+    #expect(await drive.writes == 0)
+    prefix.record(index: 0, text: "first", final: false, from: start, to: start)
+    let request = prefix.request(file: initial.file)
+    await #expect(throws: DriveFailure.self) { _ = try await phone.liveGrant(for: request) }
+    #expect(try phone.stageWatch(id: id, started: start, index: 0, text: "first", final: false, from: start, to: start))
+    await phone.retry()
+    #expect(await drive.alerts == ["1-false"])
+    var wrong = WatchDrivePrefix(session: id, started: start)
+    wrong.record(index: 0, text: "other", final: false, from: start, to: start)
+    let mismatch = wrong.request(file: initial.file)
+    await #expect(throws: DriveFailure.self) { _ = try await phone.liveGrant(for: mismatch) }
+    var grant = try await phone.liveGrant(for: request)
+    #expect(grant.matches(request))
+    #expect(!grant.matches(mismatch))
+    #expect(!initial.matches(request))
+    grant.sandbox = true
+    grant.signalKey = "w.test"
+    let watch = WatchDriveStream(grant, transport: { request in
+        if request.url?.host == "brain.dmdrll.com" {
+            if let body = request.httpBody, (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["part"] as? Int == 2 {
+                try await Task.sleep(for: .seconds(10))
+            }
+            return try await signals.receive(request)
+        }
+        return try await drive.call(request)
+    })
+    try await watch.resume(prefix)
+    let second = try await watch.write(index: 1, text: "second", final: false, from: start, to: start)
+    async let late = second.notifying(until: .now + .milliseconds(200))
+    let third = try await watch.append(index: 2, text: "third", final: false, from: start, to: start)
+    #expect(third.alerted)
+    let pending = await late
+    #expect(!pending.alerted)
+    #expect(!third.confirmsAlert(for: pending))
+    #expect(await signals.parts == [3])
+    #expect(try phone.stageWatch(id: id, started: start, index: 1, text: "second", final: false, from: start, to: start, verified: pending))
+    #expect(try phone.stageWatch(id: id, started: start, index: 2, text: "third", final: false, from: start, to: start, verified: third))
+    await phone.retry()
+    #expect(await drive.writes == 3)
+    #expect(await drive.next == 1)
+    #expect(await drive.alerts == ["1-false", "2-false"])
+    let file = try #require(await drive.files[initial.file])
+    let lines = String(decoding: file, as: UTF8.self).split(separator: "\n")
+    #expect(lines.map { $0.split(separator: " ").last } == ["first", "second", "third"])
+    await phone.disable()
+    await #expect(throws: DriveFailure.self) { _ = try await phone.liveGrant(for: request) }
+}

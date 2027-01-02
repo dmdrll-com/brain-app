@@ -96,13 +96,66 @@ enum BrainControlStatus {
                 SecItemAdd(item.merging(values) { _, new in new } as CFDictionary, nil)
             }
         } else { SecItemDelete(item as CFDictionary) }
-        if #available(watchOS 26, *) { ControlCenter.shared.reloadControls(ofKind: kind) }
+        #if os(iOS)
+        ControlCenter.shared.reloadControls(ofKind: kind)
+        #endif
     }
 }
 
 #if os(watchOS)
-/// Keep the installed shortcut identifier and run the same command from Controls.
-/// A foreground stop needs no new microphone session or recording intent.
+import notify
+
+/// An extension process has no audio engine. Hand its command to the
+/// foreground app through the existing private keychain group. The Darwin
+/// notification is only a wakeup, never authorization to open the microphone.
+enum WatchTranscriptionAction {
+    static let notification = "com.deemidroll.brain.watch.transcription"
+    private static var key: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: notification, kSecAttrAccount as String: "press"]
+    }
+
+    static func submit() -> Bool {
+        let bytes = Data(String(Date.now.timeIntervalSince1970).utf8)
+        let values: [String: Any] = [kSecValueData as String: bytes,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let status = SecItemUpdate(key as CFDictionary, values as CFDictionary)
+        guard status == errSecSuccess || (status == errSecItemNotFound &&
+            SecItemAdd(key.merging(values) { _, new in new } as CFDictionary, nil) == errSecSuccess) else { return false }
+        notify_post(notification)
+        return true
+    }
+
+    static func consume() -> Bool {
+        var query = key
+        query[kSecReturnData as String] = true
+        var raw: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &raw) == errSecSuccess,
+              SecItemDelete(key as CFDictionary) == errSecSuccess, let bytes = raw as? Data,
+              let stamp = Double(String(decoding: bytes, as: UTF8.self)) else { return false }
+        return (0..<5).contains(Date.now.timeIntervalSince1970 - stamp)
+    }
+
+    @MainActor static func run() async -> IntentDialog {
+        #if BRAIN_CONTROLS_EXTENSION
+        return submit() ? "Opening Brain" : "Open Brain to transcribe"
+        #else
+        switch LiveNote.shared.handleActionButton() {
+        case .start:
+            // A cold launch can still be awaiting microphone consent. Only
+            // claim On after the app has actually started the audio engine.
+            for _ in 0..<10 {
+                if LiveNote.shared.microphoneRunning { return "Transcription on" }
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { break }
+            }
+            return LiveNote.shared.startInProgress ? "Starting transcription" : "Check Brain on your watch"
+        case .stop: return "Transcription off"
+        case .ignore: return "Finishing transcription"
+        }
+        #endif
+    }
+}
+
 struct RecordVoiceCommandIntent: AppIntent {
     static let title: LocalizedStringResource = "Toggle Transcription"
     static let description = IntentDescription("Start or stop transcription on this device.")
@@ -113,17 +166,14 @@ struct RecordVoiceCommandIntent: AppIntent {
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
     @MainActor
-    func perform() async -> some IntentResult {
-        #if !BRAIN_CONTROLS_EXTENSION
-        LiveNote.shared.handleActionButton()
-        #endif
-        return .result()
+    func perform() async -> some IntentResult & ProvidesDialog {
+        .result(dialog: await WatchTranscriptionAction.run())
     }
 }
 #endif
 
 // Retain the earlier SetValue intent for saved controls and iPhone.
-struct StartTranscriptionIntent: SetValueIntent, AudioRecordingIntent {
+struct StartTranscriptionIntent: SetValueIntent {
     static let title: LocalizedStringResource = "Toggle Transcription"
     static let isDiscoverable = false
     @Parameter(title: "Transcribing") var value: Bool
@@ -142,15 +192,22 @@ struct StartTranscriptionIntent: SetValueIntent, AudioRecordingIntent {
     @available(iOS 27, watchOS 27, *)
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
-    @MainActor
-    func perform() async throws -> some IntentResult {
+    #if os(watchOS)
+    @MainActor func perform() async -> some IntentResult & ProvidesDialog {
+        // Previously installed Watch controls may still send an out-of-date
+        // value. The active recorder owns the decision on a hardware press.
+        .result(dialog: await WatchTranscriptionAction.run())
+    }
+    #else
+    @MainActor func perform() async throws -> some IntentResult {
         #if !BRAIN_CONTROLS_EXTENSION
         try await BrainTranscriptionAction.run(requested: value, intent: self)
         #endif
         return .result()
     }
+    #endif
 }
 
 #if os(iOS)
-extension StartTranscriptionIntent: LiveActivityIntent {}
+extension StartTranscriptionIntent: AudioRecordingIntent, LiveActivityIntent {}
 #endif

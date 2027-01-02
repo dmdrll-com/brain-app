@@ -93,17 +93,21 @@ public actor DriveTranscriptCopies {
     public func liveGrant(for request: WatchDriveRequest) async throws -> WatchDriveGrant {
         guard let grant = destination, let folder = grant.cloud, request.started >= grant.since,
               request.started.timeIntervalSinceNow < 60,
-              request.renewing != nil || request.started.timeIntervalSinceNow > -120 else { throw DriveFailure.cancelled }
+              request.renewing != nil || request.resume != nil || request.started.timeIntervalSinceNow > -120 else { throw DriveFailure.cancelled }
         let api = remote ?? DriveRemote(id: grant.id)
         remote = api
         let url = try prepare(grant).appending(path: request.session.uuidString + ".drive")
         let (access, expires) = try await api.liveAccess()
         guard destination?.id == grant.id else { throw DriveFailure.cancelled }
-        if request.renewing != nil && !FileManager.default.fileExists(atPath: url.path) { throw DriveFailure.cancelled }
+        if (request.renewing != nil || request.resume != nil) && !FileManager.default.fileExists(atPath: url.path) { throw DriveFailure.cancelled }
         let state = try await reserve(url, grant: grant, api: api)
-        guard request.renewing.map({ $0 == state.fileID }) ?? (state.number == 0) else { throw DriveFailure.cancelled }
+        if let file = request.renewing, file != state.fileID { throw DriveFailure.cancelled }
+        if let cursor = request.resume {
+            guard cursor.count > 0, state.number == cursor.count, state.confirmedHash == cursor.digest
+            else { throw DriveFailure.unconfirmed }
+        } else if request.renewing == nil && state.number != 0 { throw DriveFailure.cancelled }
         return WatchDriveGrant(session: request.session, started: request.started, folder: folder, file: state.fileID,
-                               access: access, expires: expires)
+                               access: access, expires: expires, resume: request.resume)
     }
 
     public nonisolated func valid(_ grant: WatchDriveGrant) -> Bool {
@@ -168,6 +172,13 @@ public actor DriveTranscriptCopies {
                     throw DriveFailure.remoteChanged
                 }
                 receipt = DriveRemote.Receipt(fileID: state.fileID, confirmedHash: verified.digest, number: update.number)
+            } else if watch {
+                // A stalled request from one session must not monopolize
+                // all available background execution time on iPhone.
+                receipt = try await WatchDeliveryBudget.run(until: .now + .seconds(7)) {
+                    try await api.confirm(body, name: name, folder: folder, previous: state,
+                                          session: update.id, part: update.number)
+                }
             } else {
                 receipt = try await api.confirm(body,name:name,folder:folder,previous:state,session:update.id,part:update.number)
             }

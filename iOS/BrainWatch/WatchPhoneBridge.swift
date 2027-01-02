@@ -72,6 +72,7 @@ extension WatchPhoneBridge {
     private let session: UUID
     private let started: Date
     private var stream: WatchDriveStream?
+    private var prefix: WatchDrivePrefix
     private var expires = Date.distantPast
     private var file: String?
     private var pending: Task<Void, Never>?
@@ -81,6 +82,7 @@ extension WatchPhoneBridge {
     init(session: UUID, started: Date) {
         self.session = session
         self.started = started
+        prefix = WatchDrivePrefix(session: session, started: started)
         grantTask = Self.request(WatchDriveRequest(session: session, started: started))
     }
 
@@ -121,46 +123,82 @@ extension WatchPhoneBridge {
     }
 
     private var nextRenewal = Date.distantPast
-    private func writer() async throws -> WatchDriveStream {
+    private var nextAttempt = Date.distantPast
+    private func writer(until deadline: ContinuousClock.Instant) async throws -> WatchDriveStream {
         guard !cancelled else { throw CancellationError() }
-        if grantTask == nil, let file, expires.timeIntervalSinceNow < 480,
-           nextRenewal <= Date(), WCSession.default.isReachable {
-            nextRenewal = Date().addingTimeInterval(30)
-            grantTask = Self.request(WatchDriveRequest(session: session, started: started, renewing: file))
+        if grantTask == nil, WCSession.default.isReachable {
+            if stream == nil, nextAttempt <= Date() {
+                grantTask = Self.request(prefix.request(file: file))
+            } else if stream != nil, let file, expires.timeIntervalSinceNow < 480, nextRenewal <= Date() {
+                nextRenewal = Date().addingTimeInterval(30)
+                grantTask = Self.request(WatchDriveRequest(session: session, started: started, renewing: file))
+            }
         }
         if let request = grantTask {
-            let result = await request.value
             grantTask = nil
+            // A renewal timeout must not displace a still usable writer.
+            let timeout = stream == nil ? deadline : min(deadline, .now + .seconds(1))
+            let result = try? await WatchDeliveryBudget.run(until: timeout) {
+                await withTaskCancellationHandler { await request.value } onCancel: { request.cancel() }
+            }
+            request.cancel()
             guard !cancelled else { throw CancellationError() }
             if let grant = result {
                 if let stream { try await stream.renew(grant) }
-                else { stream = WatchDriveStream(grant) }
+                else {
+                    let fresh = WatchDriveStream(grant)
+                    if prefix.count > 0 { try await fresh.resume(prefix) }
+                    stream = fresh
+                }
                 file = grant.file
                 expires = grant.expires
+            } else if stream == nil {
+                nextAttempt = Date().addingTimeInterval(3)
             }
         }
         guard !cancelled, let stream else { throw CancellationError() }
         return stream
     }
 
-    func submit(_ part: DictationPart, queue: DictationQueue, release: @escaping @MainActor (WatchDriveProof?) -> Void) {
+    func submit(_ part: DictationPart, queue: DictationQueue,
+                release: @escaping @MainActor (WatchDriveProof?, WatchDeliveryStats.Fallback?) -> Void) {
         let previous = pending
+        let deadline = ContinuousClock.now + .seconds(WCSession.default.isReachable ? 5 : 8)
         pending = Task {
             await previous?.value
-            var result: WatchDriveProof?
-            defer { release(result) }
-            guard !cancelled, part.id == session, part.created == started else { return }
-            do {
-                let client = try await writer()
-                let proof = try await client.append(index: part.index, text: part.text, final: part.final,
-                                                    from: part.phraseStart, to: part.phraseEnd)
-                try queue.confirm(part, proof: proof)
-                result = proof
-            } catch {
-                // No further writes from Watch once iPhone takes over. If the
-                // response was lost, DriveRemote recognizes the identical bytes.
-                cancel()
+            guard !cancelled, part.id == session, part.created == started, prefix.count == part.index else {
+                release(nil, .inactive)
+                return
             }
+            var phase = WatchDeliveryStats.Fallback.grant
+            do {
+                let client = try await writer(until: deadline)
+                phase = .drive
+                let commit = try await WatchDeliveryBudget.run(until: deadline) {
+                    try await client.write(index: part.index, text: part.text, final: part.final,
+                                           from: part.phraseStart, to: part.phraseEnd)
+                }
+                guard !cancelled else { throw CancellationError() }
+                phase = .storage
+                try queue.confirm(part, proof: commit.proof)
+                // The durable proof lets the phone retry the same event if the
+                // app exits now. Do not hold up the next Drive write on MCP.
+                Task { @MainActor in
+                    guard !self.cancelled else { release(commit.proof, nil); return }
+                    let proof = await commit.notifying(until: .now + .seconds(2))
+                    if proof.alerted { try? queue.markAlerted(part, pending: commit.proof, accepted: proof) }
+                    release(proof, nil)
+                }
+            } catch {
+                if let stream { await stream.cancel() }
+                stream = nil
+                if phase == .drive && (error as? URLError)?.code == .timedOut { phase = .deadline }
+                // Keep the local prefix, but require iPhone to confirm this
+                // exact revision before letting Watch take the next write.
+                release(nil, phase)
+            }
+            prefix.record(index: part.index, text: part.text, final: part.final,
+                          from: part.phraseStart, to: part.phraseEnd)
         }
     }
 }

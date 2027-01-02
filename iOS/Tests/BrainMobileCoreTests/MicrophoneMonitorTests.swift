@@ -152,3 +152,13 @@ func allDayRussian() throws {
     #expect(CaptureLaunch.watchPress(active: false, finishing: true) == .ignore)
     #expect(CaptureLaunch.watchPress(active: false, finishing: false) == .start)
 }
+
+@Test func actionButtonSecondPressCanCancelWhileWaitingForActivation() {
+    var gate = CaptureLaunch()
+    #expect(gate.update(request: true, foreground: false, busy: false) == false)
+    #expect(gate.hasRequest)
+    #expect(CaptureLaunch.watchPress(active: gate.hasRequest, finishing: false) == .stop)
+    gate = CaptureLaunch()
+    #expect(gate.update(request: false, foreground: true, busy: false) == false)
+    #expect(!gate.hasRequest)
+}

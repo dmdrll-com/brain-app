@@ -77,6 +77,10 @@ public struct CaptureLaunch: Sendable {
     }
 
     private var pending: (time: ContinuousClock.Instant, activating: Bool)?
+    public var hasRequest: Bool {
+        guard let pending else { return false }
+        return pending.time.duration(to: .now) < .seconds(pending.activating ? 30 : 10)
+    }
     public init() {}
 
     public mutating func update(request: Bool, foreground: Bool, busy: Bool,

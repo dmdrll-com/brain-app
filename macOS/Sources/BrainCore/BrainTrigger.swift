@@ -168,7 +168,13 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let base = (test ?? sandbox) ? "https://brain.dmdrll.com/api/trigger/testflight/" : "https://brain.dmdrll.com/api/trigger/"
         var request = URLRequest(url: URL(string: base)!.appending(path: path))
         request.httpMethod = "POST"
-        request.timeoutInterval = path == "signal" ? 12 : 20
+        // Return the Drive grant even if MCP is slow. WatchConnectivity
+        // has a five-second reply window for the whole handshake.
+        switch path {
+        case "watch-lease": request.timeoutInterval = 2
+        case "signal": request.timeoutInterval = 5
+        default: request.timeoutInterval = 20
+        }
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer " + (try TriggerKey()).bearer, forHTTPHeaderField: "Authorization")

@@ -7,9 +7,20 @@ public struct WatchDeliveryStats: Codable, Sendable, Equatable {
     private var alerts = 0
     private var fallback = 0
     private var slowest: Double?
+    private var firstFallback: String?
+    private var recent: [String]?
+    public enum Fallback: String, Sendable { case grant, drive, deadline, storage, inactive }
     public init() {}
 
-    public mutating func record(driveSeconds: Double?, accepted: Bool) {
+    public mutating func record(driveSeconds: Double?, accepted: Bool, part: Int? = nil,
+                                reason: Fallback? = nil, elapsed: Double? = nil) {
+        if let part, let delay = driveSeconds ?? elapsed, delay.isFinite, delay >= 0 {
+            let route = driveSeconds != nil ? "Watch · MCP " + (accepted ? "accepted" : "pending")
+                : "iPhone requested · " + (reason ?? .inactive).rawValue
+            let entry = "#\(part) " + String(format: "%.1f s · ", delay) + route
+            if driveSeconds == nil, firstFallback == nil { firstFallback = entry }
+            recent = Array(((recent ?? []) + [entry]).suffix(8))
+        }
         guard let seconds = driveSeconds else { fallback += 1; return }
         verified += 1
         if accepted { alerts += 1 }
@@ -21,6 +32,8 @@ public struct WatchDeliveryStats: Codable, Sendable, Equatable {
         var lines = ["Live · Watch → Drive \(verified) · via iPhone \(fallback)"]
         if let slowest { lines.append(String(format: "Slowest direct write %.1f s", slowest)) }
         if verified > 0 { lines.append("MCP accepted from Watch \(alerts)") }
+        if let firstFallback, recent?.contains(firstFallback) != true { lines.append(firstFallback) }
+        lines += recent ?? []
         return lines.joined(separator: "\n")
     }
 }

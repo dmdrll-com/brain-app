@@ -155,6 +155,13 @@ public struct DictationQueue: Sendable {
         try JSONEncoder().encode(saved).write(to: file, options: .atomic)
     }
 
+    public func markAlerted(_ part: DictationPart, pending: WatchDriveProof, accepted: WatchDriveProof) throws {
+        guard !pending.alerted, accepted.confirmsAlert(for: pending) else { throw CocoaError(.fileReadCorruptFile) }
+        var expected = part
+        expected.verified = pending
+        try confirm(expected, proof: accepted)
+    }
+
     public func recover() throws {
         guard FileManager.default.fileExists(atPath: draft.path) else { return }
         let part = try JSONDecoder().decode(DictationPart.self, from: Data(contentsOf: draft))

@@ -9,22 +9,18 @@ struct StartTranscriptionControl: ControlWidget {
     }
 
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: BrainControlStatus.kind, provider: TimerProvider()) { started in
-            #if os(watchOS)
-            // A toggle shows the cached value (Off) before an Action Button
-            // press. Use a button with a hint for the action it will perform.
+        #if os(watchOS)
+        // watchOS can redraw the Action Button overlay after a command has
+        // finished. Never label the completed command with the *next* action.
+        StaticControlConfiguration(kind: BrainControlStatus.kind) {
             ControlWidgetButton(action: RecordVoiceCommandIntent()) {
-                Text("Toggle Transcription")
-            } actionLabel: { _ in
-                if let started {
-                    Label { Text(started, style: .timer) } icon: { Image(systemName: "stop.circle.fill") }
-                        .controlWidgetActionHint("Off")
-                } else {
-                    Label("On", systemImage: "b.circle.fill")
-                        .controlWidgetActionHint("On")
-                }
+                Label("Transcription", systemImage: "mic.circle.fill")
             }
-            #else
+        }
+        .displayName("Transcription")
+        .description("Start or stop transcription on this device.")
+        #else
+        StaticControlConfiguration(kind: BrainControlStatus.kind, provider: TimerProvider()) { started in
             ControlWidgetToggle(isOn: started != nil, action: StartTranscriptionIntent()) {
                 Text("Brain")
             } valueLabel: { enabled in
@@ -36,9 +32,9 @@ struct StartTranscriptionControl: ControlWidget {
                         .controlWidgetActionHint(enabled ? "Starting…" : "Transcription off")
                 }
             }
-            #endif
         }
         .displayName("Toggle Transcription")
         .description("Start or stop transcription on this device.")
+        #endif
     }
 }

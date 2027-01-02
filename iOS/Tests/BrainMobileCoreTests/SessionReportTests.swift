@@ -73,3 +73,18 @@ import BrainMobileCore
     #expect(decoded.summary.contains("7.0 s"))
     #expect(decoded.summary.contains("MCP accepted from Watch 1"))
 }
+
+@Test func watchLiveReportBoundsRouteDiagnosticsAndReadsOldCheckpoints() throws {
+    let old = Data(#"{"verified":1,"alerts":1,"fallback":0}"#.utf8)
+    var stats = try JSONDecoder().decode(WatchDeliveryStats.self, from: old)
+    for n in 1...127 {
+        stats.record(driveSeconds: nil, accepted: false, part: n, reason: .deadline, elapsed: 5)
+    }
+    stats.record(driveSeconds: 1.25, accepted: true, part: 128)
+    let summary = try #require(stats.summary)
+    #expect(summary.contains("#127 5.0 s · iPhone requested · deadline"))
+    #expect(summary.contains("#128 1.2 s · Watch · MCP accepted"))
+    #expect(summary.contains("#1 5.0 s · iPhone requested · deadline"))
+    #expect(!summary.contains("#120 "))
+    #expect(try JSONEncoder().encode(stats).count < 1024)
+}

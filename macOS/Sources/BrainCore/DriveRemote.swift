@@ -26,6 +26,7 @@ actor DriveRemote {
         return (token, expires)
     }
     private func access(minimumLife: TimeInterval = 0) async throws -> String {
+        try Task.checkCancellation()
         guard !stopped else { throw DriveFailure.cancelled }
         if let tokens, expires.timeIntervalSinceNow > minimumLife { return tokens.access_token }
         #if os(watchOS)
@@ -33,6 +34,7 @@ actor DriveRemote {
         throw DriveFailure.signIn
         #else
         let new = try await DriveOAuth.exchange(["grant_type":"refresh_token","refresh_token":DriveOAuth.refreshToken(id)])
+        try Task.checkCancellation()
         guard !stopped else { throw DriveFailure.cancelled }
         if let next = new.refresh_token { try DriveOAuth.save(next,id:id) }
         tokens = new
@@ -43,6 +45,7 @@ actor DriveRemote {
     private func call(_ path: String, query: [String:String], method: String = "GET",
                       body: Data? = nil, type: String = "application/json", match: String? = nil,
                       allow: Set<Int> = [200]) async throws -> (Data,HTTPURLResponse) {
+        try Task.checkCancellation()
         guard !stopped else { throw DriveFailure.cancelled }
         var url = URLComponents(string:"https://www.googleapis.com/" + path)!
         url.queryItems = query.map { URLQueryItem(name:$0.key,value:$0.value) }
@@ -52,9 +55,11 @@ actor DriveRemote {
         if body != nil { request.setValue(type,forHTTPHeaderField:"Content-Type") }
         if let match { request.setValue(match,forHTTPHeaderField:"If-Match") }
         let bearer = try await access()
+        try Task.checkCancellation()
         guard !stopped else { throw DriveFailure.cancelled }
         request.setValue("Bearer " + bearer,forHTTPHeaderField:"Authorization")
         let result = try await transport(request)
+        try Task.checkCancellation()
         guard !stopped else { throw DriveFailure.cancelled }
         switch result.1.statusCode {
         case 401: tokens = nil; throw DriveFailure.signIn
@@ -170,6 +175,46 @@ public struct WatchDriveProof: Codable, Sendable, Equatable {
     let digest: String
     public let alerted: Bool
     public let verifiedAt: Date
+
+    public func confirmsAlert(for other: WatchDriveProof) -> Bool {
+        alerted && file == other.file && digest == other.digest && verifiedAt == other.verifiedAt
+    }
+}
+
+/// A previously handed-off writer can be resumed only at the exact
+/// prefix for which iPhone has already saved a Drive confirmation.
+struct WatchDriveCursor: Codable, Sendable, Equatable {
+    let count: Int
+    let digest: String
+}
+
+public struct WatchDrivePrefix: Sendable {
+    let session: UUID
+    let started: Date
+    fileprivate var bytes = Data()
+    public private(set) var count = 0
+
+    public init(session: UUID, started: Date) {
+        self.session = session
+        self.started = started
+    }
+
+    public mutating func record(index: Int, text: String, final: Bool, from: Date?, to: Date?) {
+        precondition(index == count)
+        bytes += DriveWatchPhrase(id: session, started: started, index: index, text: text,
+                                  final: final, from: from, to: to).line
+        count += 1
+    }
+
+    fileprivate var cursor: WatchDriveCursor? {
+        count == 0 ? nil : WatchDriveCursor(count: count, digest: DriveRemote.checksum(bytes))
+    }
+
+    public func request(file: String?) -> WatchDriveRequest {
+        var request = WatchDriveRequest(session: session, started: started, renewing: file)
+        request.resume = cursor
+        return request
+    }
 }
 
 /// Request/reply on the paired WCSession only. Never enqueue or persist the reply.
@@ -177,6 +222,7 @@ public struct WatchDriveRequest: Codable, Sendable {
     public let session: UUID
     public let started: Date
     public let renewing: String?
+    var resume: WatchDriveCursor?
     public init(session: UUID, started: Date, renewing: String? = nil) {
         self.session = session
         self.started = started
@@ -193,15 +239,49 @@ public struct WatchDriveGrant: Codable, Sendable {
     public let expires: Date
     var signalKey: String?
     var sandbox = false
+    var resume: WatchDriveCursor?
 
     public func matches(_ request: WatchDriveRequest) -> Bool {
-        session == request.session && started == request.started && expires > Date() &&
+        session == request.session && started == request.started && expires > Date() && resume == request.resume &&
             (request.renewing == nil || request.renewing == file)
     }
 }
 
-/// One writer at a time. Watch owns the head of the session until the first
-/// failure. The phone takes over from the last locally verified prefix.
+/// The deadline includes queued time. Cancelling the group cancels the
+/// underlying URLSession request; never abandon an untracked Drive writer.
+public enum WatchDeliveryBudget {
+    public static func run<T: Sendable>(until deadline: ContinuousClock.Instant,
+                                        _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        guard deadline > .now else { throw URLError(.timedOut) }
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await Task.sleep(until: deadline, clock: .continuous)
+                throw URLError(.timedOut)
+            }
+            group.addTask {
+                try Task.checkCancellation()
+                return try await operation()
+            }
+            defer { group.cancelAll() }
+            guard let value = try await group.next() else { throw CancellationError() }
+            return value
+        }
+    }
+}
+
+/// Only created after Google verified this exact revision. It can be
+/// signalled independently of the writer for the next phrase.
+public struct WatchDriveCommit: Sendable {
+    public let proof: WatchDriveProof
+    fileprivate let signal: @Sendable () async throws -> Bool
+
+    public func notifying(until deadline: ContinuousClock.Instant) async -> WatchDriveProof {
+        guard (try? await WatchDeliveryBudget.run(until: deadline, signal)) == true else { return proof }
+        return WatchDriveProof(file: proof.file, digest: proof.digest, alerted: true, verifiedAt: proof.verifiedAt)
+    }
+}
+
+/// One writer at a time. A handoff requires a verified prefix to resume.
 public actor WatchDriveStream {
     private var grant: WatchDriveGrant
     private var api: DriveRemote
@@ -231,6 +311,14 @@ public actor WatchDriveStream {
         self.receipt = DriveRemote.Receipt(fileID: grant.file)
     }
 
+    public func resume(_ prefix: WatchDrivePrefix) throws {
+        guard !writing, !closed, receipt.number == 0, prefix.session == grant.session,
+              prefix.started == grant.started, let cursor = prefix.cursor,
+              cursor == grant.resume else { throw DriveFailure.unconfirmed }
+        bytes = prefix.bytes
+        receipt = DriveRemote.Receipt(fileID: grant.file, confirmedHash: cursor.digest, number: cursor.count)
+    }
+
     public func renew(_ next: WatchDriveGrant) throws {
         guard !closed, next.session == grant.session, next.started == grant.started,
               next.folder == grant.folder, next.file == grant.file,
@@ -245,7 +333,13 @@ public actor WatchDriveStream {
     }
 
     public func append(index: Int, text: String, final: Bool, from: Date?, to: Date?) async throws -> WatchDriveProof {
-        guard !writing, !closed, index == receipt.number, grant.expires > Date(), text.utf8.count < 48000,
+        let commit = try await write(index: index, text: text, final: final, from: from, to: to)
+        return await commit.notifying(until: .now + .seconds(2))
+    }
+
+    public func write(index: Int, text: String, final: Bool, from: Date?, to: Date?) async throws -> WatchDriveCommit {
+        try Task.checkCancellation()
+        guard !writing, !closed, index == receipt.number, index >= (grant.resume?.count ?? 0), grant.expires > Date(), text.utf8.count < 48000,
               final || !text.isEmpty else { throw DriveFailure.cancelled }
         writing = true
         defer { writing = false }
@@ -263,15 +357,12 @@ public actor WatchDriveStream {
             }
             guard !closed, let digest = confirmed.confirmedHash else { throw DriveFailure.unconfirmed }
             receipt = confirmed
-            let verifiedAt = Date()
-            var sent = false
-            do { sent = try await notify(index + 1, final) }
-            catch {
-                // A lost 202 is safe to retry. Server deduplication is shared with iPhone.
-                if !closed { sent = (try? await notify(index + 1, final)) == true }
-            }
+            try Task.checkCancellation()
+            let proof = WatchDriveProof(file: grant.file, digest: digest, alerted: false, verifiedAt: Date())
             closed = closed || final
-            return WatchDriveProof(file: grant.file, digest: digest, alerted: sent, verifiedAt: verifiedAt)
+            return WatchDriveCommit(proof: proof) { [grant, transport] in
+                try await Self.notify(index + 1, final, grant: grant, transport: transport)
+            }
         } catch {
             closed = true
             throw error
@@ -283,7 +374,7 @@ public actor WatchDriveStream {
                               session: grant.session, part: part.index + 1)
     }
 
-    private func notify(_ number: Int, _ final: Bool) async throws -> Bool {
+    private static func notify(_ number: Int, _ final: Bool, grant: WatchDriveGrant, transport: DriveRemote.Transport) async throws -> Bool {
         guard let key = grant.signalKey, grant.expires > Date() else { return false }
         let prefix = grant.sandbox ? "testflight/" : ""
         let url = URL(string: "https://brain.dmdrll.com/api/trigger/" + prefix + "watch-signal")!
