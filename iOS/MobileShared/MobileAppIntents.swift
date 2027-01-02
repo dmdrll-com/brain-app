@@ -8,7 +8,14 @@ struct RecordVoiceCommandIntent: AudioRecordingIntent {
     // Pre-26 systems have no dynamic foreground continuation for microphone consent.
     static var openAppWhenRun: Bool { true }
     @available(iOS 26, watchOS 26, *)
-    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    static var supportedModes: IntentModes {
+        #if os(watchOS)
+        // Start the watch app directly. Shortcuts can reject dynamic continuations.
+        .foreground(.immediate)
+        #else
+        [.background, .foreground(.dynamic)]
+        #endif
+    }
     @available(iOS 27, watchOS 27, *)
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
@@ -54,12 +61,12 @@ enum BrainTranscriptionAction {
             return
         case .start: break
         }
-        if #available(iOS 26, watchOS 26, *), intent.systemContext.currentMode != .foreground {
-            #if os(iOS)
+        #if os(iOS)
+        if #available(iOS 26, *), intent.systemContext.currentMode != .foreground {
             if recorder.startFromControlIfPermitted() { return }
-            #endif
             try await intent.continueInForeground(alwaysConfirm: false)
         }
+        #endif
         try Task.checkCancellation()
         recorder.handleCaptureLaunch()
     }

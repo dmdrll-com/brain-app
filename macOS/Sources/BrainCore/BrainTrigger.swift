@@ -4,6 +4,40 @@ import CryptoKit
 import Security
 import StoreKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+enum BrainPlan {
+    static func canQuote(store: String?, currency: String) -> Bool {
+        guard let store else { return false }
+        return store != "USA" || currency == "USD"
+    }
+
+    static func label(active: Bool, checked: Bool, checking: Bool, sandbox: Bool) -> String {
+        if active { return sandbox ? "Active · TestFlight" : "Active" }
+        if checking { return "Checking…" }
+        return checked ? "Not active" : "Could not verify"
+    }
+}
+
+#if os(iOS)
+@MainActor private final class AlertDeliveryTime {
+    private var task = UIBackgroundTaskIdentifier.invalid
+    init() {
+        task = UIApplication.shared.beginBackgroundTask(withName: "Deliver Brain alerts") { [weak self] in
+            self?.finish()
+        }
+    }
+    func finish() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+    }
+}
+#endif
+
+private struct TriggerHTTP: Error { let code: Int }
 
 // A random key shared through the user's Keychain. The server derives the same
 // appAccountToken and checks it against Apple's signed subscription transaction.
@@ -62,10 +96,20 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var products: [Product] = []
     @Published var status = ""
     @Published var active = false
+    @Published private(set) var store: String?
+    @Published private(set) var checked = false
+    @Published private(set) var identityChecked = false
+    @Published private(set) var validUntil: Date?
+    @Published private(set) var pendingAlerts = 0
+    @Published private(set) var checking = true
+    var planLabel: String {
+        BrainPlan.label(active: active, checked: checked, checking: checking, sandbox: sandbox)
+    }
+    private var storefrontListener: Task<Void, Never>?
+    private var failures = 0
     @Published var busy = false
     @Published private(set) var chatConnected = false
     let loginOptions = ["apple", "google"]
-    private static let signedIn = "brain.mcp.hasIdentity"
     @Published private(set) var linked: [String] = []
     var isTestFlightAccount: Bool { sandbox }
     @Published var connected = UserDefaults.standard.double(forKey: enabled) > 0
@@ -76,6 +120,8 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func stopLocal() {
         generation += 1
         nextAttempt?.cancel()
+        nextAttempt = nil
+        failures = 0
         UserDefaults.standard.removeObject(forKey: Self.enabled)
         queue = []
         connected = false
@@ -86,18 +132,30 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     private var listener: Task<Void, Never>?
     private var generation = 0
-    private struct Signal: Codable, Equatable {
+    struct Signal: Codable, Equatable, Sendable {
         let session: String
         let part: Int
         let final: Bool
+
+        static func encodeBatch(_ prefix: [Signal]) throws -> Data {
+            guard let first = prefix.first, prefix.count <= 8 else { throw TriggerFailure() }
+            if prefix.count == 1 { return try JSONEncoder().encode(first) }
+            return try JSONEncoder().encode(prefix)
+        }
     }
     private var queue: [Signal] {
         get { (try? JSONDecoder().decode([Signal].self, from: UserDefaults.standard.data(forKey: Self.pending) ?? Data())) ?? [] }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.pending) }
+        set {
+            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.pending)
+            pendingAlerts = newValue.count
+        }
     }
 
     func observe() {
         guard listener == nil else { return }
+        storefrontListener = Task {
+            for await _ in Storefront.updates { await self.reloadProducts() }
+        }
         listener = Task {
             for await result in StoreKit.Transaction.updates where Self.ids.contains(result.unsafePayloadValue.productID) {
                 guard !UserDefaults.standard.bool(forKey: Self.deleted) else { continue }
@@ -110,13 +168,14 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let base = (test ?? sandbox) ? "https://brain.dmdrll.com/api/trigger/testflight/" : "https://brain.dmdrll.com/api/trigger/"
         var request = URLRequest(url: URL(string: base)!.appending(path: path))
         request.httpMethod = "POST"
-        request.timeoutInterval = 10
+        request.timeoutInterval = path == "signal" ? 12 : 20
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer " + (try TriggerKey()).bearer, forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw TriggerFailure() }
+        guard let http = response as? HTTPURLResponse else { throw TriggerFailure() }
+        guard (200..<300).contains(http.statusCode) else { throw TriggerHTTP(code: http.statusCode) }
+        guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw TriggerFailure() }
         return result
     }
     private func verify(_ result: VerificationResult<StoreKit.Transaction>) async throws {
@@ -129,38 +188,80 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         UserDefaults.standard.set(test,forKey:Self.sandboxKey)
         guard let paid = reply["active"] as? Bool else { throw TriggerFailure() }
         active = paid
+        checked = true
+        validUntil = paid ? tx.expirationDate : nil
         await loadIdentity()
         if reply["enabled"] as? Bool == false { stopLocal() }
         UserDefaults.standard.removeObject(forKey: Self.deleted)
         if !paid { queue = [] }
         await tx.finish()
-        if paid { await flush() }
+        if paid { requestFlush() }
     }
+    private func reloadProducts() async {
+        let current = await Storefront.current?.countryCode
+        store = current
+        products = []
+        let plans = try? await Product.products(for: Self.ids)
+        guard store == current else { return }
+        products = (plans ?? []).filter {
+            BrainPlan.canQuote(store: current, currency: $0.priceFormatStyle.currencyCode)
+        }.sorted { $0.price < $1.price }
+    }
+
     func refresh(restore: Bool = false) async {
         guard !busy else { return }
         busy = true
-        defer { busy = false }
-        do {
-            if UserDefaults.standard.bool(forKey: Self.signedIn) { await loadIdentity() }
-            if restore { try await AppStore.sync() }
-            if !restore && UserDefaults.standard.bool(forKey: Self.deleted) {
-                status = "Brain MCP data deleted. Use Restore Purchases to reconnect."
+        checking = true
+        defer { busy = false; checking = false }
+        status = ""
+        if !restore && UserDefaults.standard.bool(forKey: Self.deleted) {
+            status = "Brain MCP data deleted. Use Restore Purchases to reconnect."
+            return
+        }
+        if restore {
+            do { try await AppStore.sync() }
+            catch { status = "Restore did not finish. Check your App Store account." }
+        }
+        if let expiry = validUntil, expiry <= Date() { active = false; checked = false }
+        // Resolve the signed App Store environment independently of product prices.
+        // A stale or absent local sign-in flag must not hide a linked account.
+        do { try await chooseLoginEnvironment() }
+        catch {
+            guard UserDefaults.standard.object(forKey: Self.sandboxKey) != nil else {
+                status = "Could not verify the App Store environment. Check your connection."
                 return
             }
-            products = try await Product.products(for: Self.ids).sorted { $0.price < $1.price }
-            for await result in StoreKit.Transaction.currentEntitlements where Self.ids.contains(result.unsafePayloadValue.productID) {
-                try await verify(result)
-                status = active ? "" : "Subscription inactive"
-                return
+        }
+        let lookup = Task { await self.loadIdentity() }
+        let pricing = Task { await self.reloadProducts() }
+        var entitlement: VerificationResult<StoreKit.Transaction>?
+        for await result in StoreKit.Transaction.currentEntitlements where Self.ids.contains(result.unsafePayloadValue.productID) {
+            entitlement = result
+            break
+        }
+        let received = await lookup.value
+        if let entitlement {
+            do { try await verify(entitlement) }
+            catch {
+                if !active { checked = false }
+                status = active ? "Subscription active. Could not refresh the App Store receipt."
+                                : "Purchase found. Verification pending. Try Restore Purchases."
             }
-            active = false
-            status = products.isEmpty ? "Plans unavailable" : restore ? "No active purchase found." : ""
-        } catch { status = "Could not verify purchases. Check your connection and iCloud Keychain." }
+        } else if !received {
+            if !active { checked = false }
+            status = "Could not reach Brain MCP. Your Drive settings are unchanged."
+        } else if restore && !active { status = "No active subscription found." }
+        await pricing.value
     }
     func purchase(_ product: Product) async {
-        guard !busy, Self.ids.contains(product.id) else { return }
+        guard !busy, !active, checked, Self.ids.contains(product.id) else { return }
         busy = true
         defer { busy = false }
+        guard let current = await Storefront.current, current.countryCode == store,
+              BrainPlan.canQuote(store: store, currency: product.priceFormatStyle.currencyCode) else {
+            await reloadProducts()
+            return
+        }
         do {
             switch try await product.purchase(options: [.appAccountToken(try TriggerKey().account)]) {
             case .success(let result): try await verify(result)
@@ -170,12 +271,20 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         } catch { status = "Purchase not verified. Try Restore Purchases." }
     }
-    private func loadIdentity() async {
+    @discardableResult private func loadIdentity() async -> Bool {
+        let realm = sandbox
         guard let result = try? await post("identity/status", Data("{}".utf8)),
-              let providers = result["linked"] as? [String] else { return }
+              let providers = result["linked"] as? [String], sandbox == realm else { return false }
+        identityChecked = true
         chatConnected = result["chatConnected"] as? Bool == true
         linked = loginOptions.filter(providers.contains)
-        UserDefaults.standard.set(!linked.isEmpty, forKey: Self.signedIn)
+        if let paid = result["active"] as? Bool {
+            active = paid
+            checked = true
+            validUntil = (result["expiresAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+        }
+        if result["enabled"] as? Bool == false, connected { stopLocal() }
+        return true
     }
 
     // Before a purchase there is no subscription transaction to select the realm.
@@ -192,8 +301,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             stopLocal()
             linked = []
             chatConnected = false
-            UserDefaults.standard.set(test, forKey: Self.sandboxKey)
+            identityChecked = false
         }
+        UserDefaults.standard.set(test, forKey: Self.sandboxKey)
     }
 
     func signIn(_ provider: String) async {
@@ -201,7 +311,11 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         busy = true
         defer { busy = false }
         do {
-            try await chooseLoginEnvironment()
+            if !identityChecked {
+                try await chooseLoginEnvironment()
+                if await loadIdentity(), linked.contains(provider) { status = ""; return }
+            }
+            status = provider == "google" ? "Opening Google…" : "Opening Apple…"
             let state = try DriveOAuth.random(), verifier = try DriveOAuth.random()
             let challenge = DriveOAuth.base64(Data(SHA256.hash(data: Data(verifier.utf8))))
             let result = try await post("identity/start", JSONEncoder().encode([
@@ -216,12 +330,22 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
             let finish = try await post("identity/finish", JSONEncoder().encode(["code": reply, "verifier": verifier]))
             guard finish["provider"] as? String == provider else { throw TriggerFailure() }
-            linked.append(provider)
-            UserDefaults.standard.set(true, forKey: Self.signedIn)
+            identityChecked = true
+            linked = [provider]
             UserDefaults.standard.removeObject(forKey: Self.deleted)
             await loadIdentity()
             status = ""
-        } catch { status = "Could not sign in to Brain MCP. Try again with the same account." }
+        } catch {
+            // An OAuth finish response may be lost after the single-use code
+            // was redeemed. Reconcile via the authenticated device before retrying.
+            if await loadIdentity(), linked.contains(provider) { status = ""; return }
+            switch (error as? TriggerHTTP)?.code {
+            case 409: status = "This sign-in is linked to another Brain account. Use the same account as in ChatGPT."
+            case 403: status = "Sign-in expired or was declined. Start a new sign-in."
+            case 429: status = "Too many requests. Try again in a minute."
+            default: status = "Could not reach Brain MCP. Check your connection and try again."
+            }
+        }
     }
 
     func signOut() async {
@@ -233,7 +357,6 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             _ = try await post("identity/logout", Data("{}".utf8))
             linked = []
             chatConnected = false
-            UserDefaults.standard.removeObject(forKey: Self.signedIn)
             status = "Signed out. Drive export is unchanged."
         } catch { status = "Alerts stopped here. Retry sign out to revoke access on the server." }
     }
@@ -260,7 +383,6 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 _ = try await post("delete", JSONEncoder().encode(["confirm":true]))
                 UserDefaults.standard.set(true, forKey: Self.deleted)
                 linked = []
-                UserDefaults.standard.removeObject(forKey: Self.signedIn)
                 products = []
                 active = false
             } else {
@@ -276,25 +398,50 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard since > 0, part.started.timeIntervalSince1970 >= since, DriveTranscriptCopies.verifiedMode else { return }
         let item = Signal(session: part.id.uuidString.lowercased(), part: part.number, final: part.final)
         if !queue.contains(item) { queue.append(item) }
-        await flush()
+        requestFlush()
     }
+
+    private func requestFlush() {
+        guard !sending, nextAttempt == nil else { return }
+        Task { await self.flush() }
+    }
+
     func flush() async {
         guard !sending, UserDefaults.standard.double(forKey: Self.enabled) > 0 else { return }
         guard DriveTranscriptCopies.verifiedMode else { queue = []; return }
+        nextAttempt?.cancel()
+        nextAttempt = nil
+        pendingAlerts = queue.count
+        guard pendingAlerts > 0 else { return }
         let current = generation
         sending = true
-        defer { sending = false }
-        while current == generation, let item = queue.first, DriveTranscriptCopies.verifiedMode {
+        defer {
+            sending = false
+            if generation != current, !queue.isEmpty { requestFlush() }
+        }
+        // Keep the upload pipeline independent of webhook latency. The durable
+        // prefix is removed only after the server accepted the complete batch.
+        #if os(iOS)
+        let background = AlertDeliveryTime()
+        defer { background.finish() }
+        #endif
+        while current == generation, !queue.isEmpty, DriveTranscriptCopies.verifiedMode {
+            let batch = Array(queue.prefix(8))
             do {
-                let response = try await post("signal", JSONEncoder().encode(item))
+                let data = try Signal.encodeBatch(batch)
+                let response = try await post("signal", data)
                 guard response["ok"] as? Bool == true else { throw TriggerFailure() }
-                if current == generation, queue.first == item { queue.removeFirst() }
+                guard current == generation, queue.starts(with: batch) else { return }
+                queue.removeFirst(batch.count)
+                failures = 0
             } catch {
                 guard current == generation else { return }
-                status = "Alerts pending. Check your subscription or connection."
-                nextAttempt?.cancel()
+                let http = (error as? TriggerHTTP)?.code
+                let delay = http == 429 || http == 403 || http == 401 ? 60 : min(60, 2 << min(failures, 5))
+                failures += 1
                 nextAttempt = Task { [weak self] in
-                    do { try await Task.sleep(for:.seconds(60)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                    self?.nextAttempt = nil
                     await self?.flush()
                 }
                 return
@@ -307,38 +454,58 @@ struct BrainTriggerView: View {
     @ObservedObject private var model = BrainTrigger.shared
     @AppStorage(DriveTranscriptCopies.pathKey) private var drivePath = ""
     private var driveReady: Bool { !drivePath.isEmpty && DriveTranscriptCopies.verifiedMode }
+    @State private var choosingProvider = false
     @State private var consent = false
     @State private var plans = false
     @State private var disconnecting = false
     @State private var deleting = false
-    @State private var choosingProvider = false
+    @Environment(\.scenePhase) private var phase
 
     private var state: String {
-        if model.busy { return "Checking…" }
-        if model.linked.isEmpty { return "Disconnected" }
+        if model.checking && !model.identityChecked { return "Checking…" }
+        if !model.identityChecked { return "Could not verify" }
+        if model.linked.isEmpty { return "Signed out" }
         if !driveReady { return "Connect Google Drive" }
+        if !model.checked { return "Check subscription" }
         if !model.active { return "Subscription required" }
         if !model.chatConnected { return "Connect ChatGPT" }
-        return model.connected ? "Alerts on" : "Alerts off"
+        if !model.connected { return "Alerts off" }
+        return model.pendingAlerts > 0 ? "Sending · \(model.pendingAlerts) queued" : "Alerts on"
     }
 
     var body: some View {
         Section("Brain MCP") {
             Button { plans = true } label: {
-                LabeledContent("Subscription", value: model.active ? "Active" : "View plans")
+                LabeledContent("Subscription", value: model.planLabel)
             }
             .accessibilityIdentifier("brain.mcp.subscription")
             .sheet(isPresented: $plans) { subscription }
 
-            if model.linked.isEmpty {
-                Button("Connect") { choosingProvider = true }
-                    .accessibilityIdentifier("brain.mcp.connect")
-                    .confirmationDialog("Connect Brain MCP", isPresented: $choosingProvider) {
-                        Button("Sign in with Apple") { Task { await model.signIn("apple") } }
-                        Button("Sign in with Google") { Task { await model.signIn("google") } }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { Text("Use the same account as in ChatGPT.") }
-            } else if !model.chatConnected {
+            if !model.linked.isEmpty {
+                LabeledContent("Signed in with", value: model.linked.map {
+                    $0 == "google" ? "Google" : "Apple"
+                }.joined(separator: ", "))
+                LabeledContent("ChatGPT", value: model.chatConnected ? "Connected" : "Not connected")
+            } else if model.identityChecked {
+                if choosingProvider {
+                    Button("Sign in with Apple") {
+                        choosingProvider = false
+                        Task { await model.signIn("apple") }
+                    }
+                    Button("Sign in with Google") {
+                        choosingProvider = false
+                        Task { await model.signIn("google") }
+                    }
+                    Button("Cancel") { choosingProvider = false }
+                } else {
+                    Button("Connect") { choosingProvider = true }
+                        .accessibilityIdentifier("brain.mcp.connect")
+                        .disabled(model.busy)
+                }
+            } else if !model.checking {
+                Button("Check Connection") { Task { await model.refresh() } }
+            }
+            if !model.linked.isEmpty && !model.chatConnected {
                 Link("Connect ChatGPT", destination: URL(string: "https://chatgpt.com/plugins")!)
                 if model.isTestFlightAccount {
                     Text("Select I use TestFlight in ChatGPT.").font(.caption)
@@ -350,7 +517,7 @@ struct BrainTriggerView: View {
             LabeledContent("Status", value: state)
                 .accessibilityIdentifier("brain.mcp.status")
             if !model.status.isEmpty { Text(model.status).font(.caption).foregroundStyle(.secondary) }
-            if !model.linked.isEmpty || model.connected || model.chatConnected {
+            if !model.linked.isEmpty || (model.connected && !model.identityChecked) {
                 Button("Disconnect", role: .destructive) { disconnecting = true }
                     .accessibilityIdentifier("brain.mcp.disconnect")
                     .confirmationDialog("Disconnect Brain MCP?", isPresented: $disconnecting, titleVisibility: .visible) {
@@ -366,8 +533,11 @@ struct BrainTriggerView: View {
                     }
             }
         }
-        .disabled(model.busy)
+        .disabled(model.busy && !model.checking)
         .task { await model.refresh() }
+        .onChange(of: phase) { _, phase in
+            if phase == .active && !model.busy { Task { await model.refresh() } }
+        }
         .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new sessions on this device and its paired Watch? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
             Button("Allow Transcript Alerts") { Task { await model.enableAlerts() } }
         }
@@ -377,7 +547,20 @@ struct BrainTriggerView: View {
         NavigationStack {
             Form {
                 Section("Subscription") {
-                    if !model.active {
+                    LabeledContent("Status", value: model.planLabel)
+                    if model.active, let date = model.validUntil {
+                        LabeledContent("Access through", value: date.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    if let store = model.store {
+                        LabeledContent("App Store", value: store == "USA" ? "United States" : store)
+                    }
+                    if model.isTestFlightAccount {
+                        Text("TestFlight uses Apple’s sandbox. Test purchases are free. The test storefront may differ from your regular App Store.").font(.footnote)
+                    }
+                    if !model.active && model.checked && !model.checking {
+                        if model.products.isEmpty {
+                            Text("Prices unavailable for this App Store. Check your Media & Purchases account and refresh.")
+                        }
                         ForEach(model.products, id: \.id) { product in
                             let monthly = product.id.hasSuffix(".monthly")
                             let plan = monthly ? "Brain MCP Monthly" : "Brain MCP Yearly"
@@ -385,8 +568,12 @@ struct BrainTriggerView: View {
                                 Task { await model.purchase(product) }
                             }
                         }
-                        Text("Renews automatically until canceled. Buying a plan does not connect an assistant.").font(.footnote)
+                        if !model.products.isEmpty {
+                            Text("Renews automatically until canceled. Buying a plan does not connect an assistant.").font(.footnote)
+                        }
                     }
+                    if !model.status.isEmpty { Text(model.status).font(.footnote) }
+                    Button("Refresh Status and Prices") { Task { await model.refresh() } }
                     Button("Restore Purchases") { Task { await model.refresh(restore: true) } }
                     Link("Manage Subscription", destination: URL(string:"https://apps.apple.com/account/subscriptions")!)
                     Link("Privacy", destination: URL(string:"https://brain.dmdrll.com/privacy")!)
@@ -397,7 +584,6 @@ struct BrainTriggerView: View {
                     Link("ChatGPT Plugin", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
                     Link("Claude Connector", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)
                     Text(verbatim: "https://brain.dmdrll.com/mcp").font(.callout.monospaced()).textSelection(.enabled)
-                    if !model.status.isEmpty { Text(model.status).font(.footnote) }
                     Button("Delete Brain MCP Data", role: .destructive) { deleting = true }
                         .confirmationDialog("Delete sign-in links, alerts and billing records? This keeps your Drive files and does not cancel your App Store subscription.", isPresented: $deleting, titleVisibility: .visible) {
                             Button("Delete Brain MCP Data", role: .destructive) { Task { await model.disconnect(delete: true) } }

@@ -114,6 +114,9 @@ private final class LiveInput: @unchecked Sendable {
     private let reportCheckpoint = "capture.session.checkpoint"
     private var delivery = DictationDelivery()
     private var inFlight: String?
+    private var attempt = UUID()
+    private var timeout: Task<Void, Never>?
+    private var retrySeconds = 2
     private var retry: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
     private var stoppedReason: String?
@@ -314,18 +317,17 @@ private final class LiveInput: @unchecked Sendable {
             phraseStart = nil
             phraseEnd = nil
             index += 1
-            if !final && !WCSession.default.isReachable && pending > 0 {
-                pending += 1
-            } else {
-                flush()
-            }
+            // Hand every sealed phrase to WatchConnectivity immediately,
+            // including later phrases while interactive delivery is unavailable.
+            flush()
         }
     }
 
     func received(_ key: String) {
         do { try queue.acknowledge(key) }
         catch { message = "Check watch storage"; return }
-        if key == inFlight { inFlight = nil }
+        if key == inFlight { timeout?.cancel(); inFlight = nil }
+        retrySeconds = 2
         flush()
     }
 
@@ -336,7 +338,27 @@ private final class LiveInput: @unchecked Sendable {
         session.transferUserInfo(["dictation": data, "key": key])
     }
 
+    private func scheduleRetry() {
+        retry?.cancel()
+        let delay = retrySeconds
+        retrySeconds = min(60, delay * 2)
+        retry = Task {
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            flush()
+        }
+    }
+
+    private func fallback(_ key: String, file: URL, token: UUID) {
+        guard inFlight == key, token == attempt else { return }
+        timeout?.cancel()
+        inFlight = nil
+        // Only a direct request can mark the first outstanding part.
+        if let original = try? Data(contentsOf: file) { enqueue(key, original) }
+        scheduleRetry()
+    }
+
     func retryDelivery() {
+        retrySeconds = 2
         delivery.retryNow()
         flush()
     }
@@ -352,28 +374,35 @@ private final class LiveInput: @unchecked Sendable {
                 if !active && message == "Waiting for iPhone" { message = "Saved to Inbox" }
                 return
             }
-            retry = Task {
-                do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                flush()
-            }
             let session = WCSession.default
-            guard session.activationState == .activated, inFlight == nil else { return }
+            guard session.activationState == .activated else { scheduleRetry(); return }
+            guard let first = delivery.next(in: files, prioritizing: id) else { scheduleRetry(); return }
+            guard inFlight == nil else { return }
             if !session.isReachable {
-                for file in files.prefix(20) {
+                enqueue(first.deletingPathExtension().lastPathComponent, try Data(contentsOf: first))
+                for file in files.prefix(20) where file != first {
                     enqueue(file.deletingPathExtension().lastPathComponent, try Data(contentsOf: file))
                 }
+                scheduleRetry()
                 return
             }
-            guard let first = delivery.next(in: files) else { return }
             let data = try queue.directPayload(for: first, pending: files)
             let key = first.deletingPathExtension().lastPathComponent
             inFlight = key
+            let token = UUID()
+            attempt = token
+            timeout?.cancel()
+            timeout = Task {
+                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                fallback(key, file: first, token: token)
+            }
             // WatchConnectivity delivers both callbacks off the main actor, possibly
             // during the next recording. Keep the callback entry points nonisolated.
             session.sendMessageData(data) { @Sendable reply in
                 Task { @MainActor in
                     if reply == DictationReceipt.saved.data { self.received(key) }
-                    else if self.inFlight == key {
+                    else if self.inFlight == key && self.attempt == token {
+                        self.timeout?.cancel()
                         self.inFlight = nil
                         let reason = (reply.count == 1 ? reply.first.flatMap(DictationReceipt.init(rawValue:)) : nil) ?? .saveFailed
                         self.delivery.deferRetry(for: key, receipt: reason)
@@ -383,10 +412,7 @@ private final class LiveInput: @unchecked Sendable {
                 }
             } errorHandler: { @Sendable _ in
                 Task { @MainActor in
-                    guard self.inFlight == key else { return }
-                    self.inFlight = nil
-                    // Only the synchronous request may mark the first outstanding part.
-                    if let original = try? Data(contentsOf: first) { self.enqueue(key, original) }
+                    self.fallback(key, file: first, token: token)
                 }
             }
         } catch { message = "Check watch storage" }

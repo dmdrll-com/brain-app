@@ -226,3 +226,34 @@ private struct WatchDriveTest {
     #expect(try String(contentsOf: url, encoding: .utf8) == "User note")
     #expect(try queue.pending().count == 1)
 }
+
+@Test func watchDrivePrefersCurrentDictationWithoutSkippingItsFirstPart() throws {
+    var policy = DictationDelivery()
+    let current = UUID(), old = UUID()
+    let files = [(old, 0), (current, 0), (current, 1)].map { id,index in
+        URL(fileURLWithPath: "/tmp/\(id.uuidString)-\(index).part")
+    }
+    #expect(policy.next(in: files, prioritizing: current) == files[1])
+    policy.deferRetry(for: files[1].deletingPathExtension().lastPathComponent, receipt: .saveFailed)
+    #expect(policy.next(in: files, prioritizing: current) == files[0])
+    policy.retryNow()
+    policy.deferRetry(for: files[1].deletingPathExtension().lastPathComponent, receipt: .inboxPending)
+    #expect(policy.next(in: files, prioritizing: current) == files[2])
+}
+
+@Test func watchDriveStagesBeforeInboxAndWaitsForAcknowledgement() async throws {
+    let t = WatchDriveTest()
+    defer { t.cleanup() }
+    try t.prepare()
+    let grant = UUID()
+    try await t.copies.activate(id: grant, cloud: "fixture", api: DriveRemote(id: grant), since: .distantPast)
+    let part = DictationPart(id: UUID(), created: Date(), index: 0, text: "fixture", final: false)
+    try FileManager.default.createDirectory(at: t.inbox, withIntermediateDirectories: true)
+    var queuedBeforeInbox = false
+    let result = part.saveOnPhone(in: t.inbox, copies: t.copies) {
+        let files = try? FileManager.default.contentsOfDirectory(atPath: t.inbox.path)
+        queuedBeforeInbox = files?.isEmpty == true
+    }
+    #expect(queuedBeforeInbox)
+    #expect(result.staged && result.receipt == .saved)
+}

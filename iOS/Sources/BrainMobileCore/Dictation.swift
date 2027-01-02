@@ -193,12 +193,16 @@ public struct DictationDelivery: Sendable {
 
     public mutating func retryNow() { retryAt.removeAll() }
 
-    public mutating func next(in files: [URL], now: ContinuousClock.Instant = .now) -> URL? {
+    public mutating func next(in files: [URL], prioritizing session: UUID? = nil, now: ContinuousClock.Instant = .now) -> URL? {
         retryAt = retryAt.filter { $0.value > now }
-        return files.first {
-            let key = $0.deletingPathExtension().lastPathComponent
+        func eligible(_ file: URL) -> Bool {
+            let key = file.deletingPathExtension().lastPathComponent
             return retryAt[String(key.prefix(36))] == nil && retryAt[key] == nil
         }
+        if let session, let current = files.first(where: {
+            $0.lastPathComponent.hasPrefix(session.uuidString + "-") && eligible($0)
+        }) { return current }
+        return files.first(where: eligible)
     }
 }
 
@@ -238,7 +242,12 @@ public enum DictationReceipt: UInt8, Sendable {
 extension DictationPart {
     /// Called on the serial phone writer, with the selected folder's scope active.
     /// Only the original Watch text can enter a previously authorized Drive queue.
-    public func saveOnPhone(in inbox: URL?, copies: DriveTranscriptCopies, direct: Bool = false) -> (receipt: DictationReceipt, staged: Bool) {
+    public func saveOnPhone(in inbox: URL?, copies: DriveTranscriptCopies, direct: Bool = false, onStaged: (() -> Void)? = nil) -> (receipt: DictationReceipt, staged: Bool) {
+        // Start the private Drive upload before NSFileCoordinator can block
+        // on an iCloud download. Keep the Watch copy until Markdown is safe.
+        let early = (try? copies.stageWatch(id: id, started: created, index: index, text: text, final: final,
+                                            from: phraseStart, to: phraseEnd, requireVerifiedDrive: true)) == true
+        if early { onStaged?() }
         let local: DictationReceipt
         if let inbox {
             do {
@@ -262,6 +271,7 @@ extension DictationPart {
         } else {
             local = .folderUnavailable
         }
+        if early { return (local == .saved ? .saved : .inboxPending, true) }
         do {
             let staged = try copies.stageWatch(id: id, started: created, index: index, text: text,
                                                final: final, from: phraseStart, to: phraseEnd,

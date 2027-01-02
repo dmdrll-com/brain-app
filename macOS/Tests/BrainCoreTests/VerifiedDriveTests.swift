@@ -129,3 +129,26 @@ private actor FakeDrive {
     #expect(try fm.contentsOfDirectory(atPath:folder.path).filter { $0.hasSuffix(".txt") }.count == 3)
     #expect(await observer.alerts.isEmpty)
 }
+
+@Test func verifiedDriveSubscriptionIsIndependentOfStorePrices() {
+    #expect(!BrainPlan.canQuote(store: "USA", currency: "RUB"))
+    #expect(BrainPlan.canQuote(store: "USA", currency: "USD"))
+    #expect(BrainPlan.canQuote(store: "RUS", currency: "RUB"))
+    #expect(!BrainPlan.canQuote(store: nil, currency: "USD"))
+    #expect(BrainPlan.label(active: true, checked: true, checking: false, sandbox: true) == "Active · TestFlight")
+    #expect(BrainPlan.label(active: false, checked: false, checking: false, sandbox: false) == "Could not verify")
+    #expect(BrainPlan.label(active: false, checked: true, checking: false, sandbox: false) == "Not active")
+}
+
+@Test @MainActor func verifiedDriveSignalBatchPreservesPartsAndExcludesText() throws {
+    typealias Signal = BrainTrigger.Signal
+    let id = UUID().uuidString.lowercased()
+    let items = (1...8).map { Signal(session: id, part: $0, final: $0 == 8) }
+    let data = try Signal.encodeBatch(items)
+    #expect(try JSONDecoder().decode([Signal].self, from: data) == items)
+    let wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    #expect(wire.allSatisfy { Set($0.keys) == ["session", "part", "final"] })
+    #expect(try JSONDecoder().decode(Signal.self, from: Signal.encodeBatch([items[0]])) == items[0])
+    #expect(throws: (any Error).self) { try Signal.encodeBatch([]) }
+    #expect(throws: (any Error).self) { try Signal.encodeBatch(items + [items[0]]) }
+}

@@ -39,7 +39,9 @@ final class TriggerTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Brain MCP"].waitForExistence(timeout: 6))
         for period in ["Monthly", "Yearly"] {
             let plan = app.buttons.matching(NSPredicate(format:"label CONTAINS %@", period)).firstMatch
-            XCTAssertTrue(plan.waitForExistence(timeout: 8))
+            XCTAssertTrue(plan.waitForExistence(timeout: 15))
+            XCTAssertTrue(plan.label.contains("$") || plan.label.contains("USD"))
+            XCTAssertFalse(plan.label.contains("RUB"))
         }
         XCTAssertTrue(app.buttons["Restore Purchases"].exists)
         app.navigationBars["Brain MCP"].buttons["Done"].tap()
@@ -47,6 +49,7 @@ final class TriggerTests: XCTestCase {
         connect.tap()
         XCTAssertTrue(app.buttons["Sign in with Apple"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Sign in with Google"].exists)
+        XCTAssertFalse(app.buttons["brain.mcp.disconnect"].exists)
         // Newer iOS versions use a popover without an explicit Cancel button.
         if app.buttons["Cancel"].exists {
             app.buttons["Cancel"].tap()

@@ -110,10 +110,14 @@ actor DriveRemote {
         let fileID = previous.fileID, sid = session.uuidString.lowercased()
         guard Self.valid(folder), Self.valid(fileID), !bytes.isEmpty, part > previous.number else { throw DriveFailure.unconfirmed }
         let hash = Self.checksum(bytes)
+        // Refresh credentials once, then overlap the two preflight reads.
+        // Both checks must still pass before any upload.
+        _ = try await access()
+        let path = "drive/v3/files/" + fileID
+        async let existing = call(path,query:["fields":Self.fields],allow:[200,404])
         let info = try await call("drive/v3/files/" + folder,query:["fields":Self.fields]).0
         let parent = try JSONDecoder().decode(File.self,from:info)
         guard parent.id == folder, parent.privateFolder else { throw DriveFailure.remoteChanged }
-        let path = "drive/v3/files/" + fileID
         func check(_ data: Data) throws -> File {
             let file = try JSONDecoder().decode(File.self,from:data)
             guard file.id == fileID, !file.trashed, file.ownedByMe, !file.shared, file.parents == [folder],
@@ -123,7 +127,7 @@ actor DriveRemote {
         }
         func confirmed(_ file: File) -> Bool { file.sha256Checksum == hash && file.size == String(bytes.count) }
         let receipt = Receipt(fileID:fileID,confirmedHash:hash,number:part)
-        let (current,http) = try await call(path,query:["fields":Self.fields],allow:[200,404])
+        let (current,http) = try await existing
         if http.statusCode == 404 {
             guard previous.number == 0 else { throw DriveFailure.remoteChanged }
             let meta = try JSONSerialization.data(withJSONObject:[

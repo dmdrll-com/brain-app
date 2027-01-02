@@ -92,10 +92,15 @@ extension PhoneWatchBridge {
                 let scoped = destination?.scope?.startAccessingSecurityScopedResource() ?? false
                 defer { if scoped { destination?.scope?.stopAccessingSecurityScopedResource() } }
                 let copies = DriveTranscriptCopies.shared
-                let result = part.saveOnPhone(in: destination?.folder, copies: copies, direct: reply != nil)
+                var delivery: Task<Void, Never>?
+                let result = part.saveOnPhone(in: destination?.folder, copies: copies, direct: reply != nil) {
+                    delivery = Task { await copies.retry() }
+                }
+                let earlyDelivery = delivery
                 defer {
                     Task { @MainActor in
-                        if result.staged { await copies.retry() }
+                        if let earlyDelivery { await earlyDelivery.value }
+                        else if result.staged { await copies.retry() }
                         background?.finish()
                     }
                 }
