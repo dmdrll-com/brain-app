@@ -33,6 +33,25 @@ func streaming() throws {
 #if os(macOS) || os(iOS)
 import AVFoundation
 
+@Test("Microphone captions distinguish silence, sound and a stalled input on iPhone and Mac")
+func microphoneCaptionSignal() throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2))
+    let samples = try #require(buffer.floatChannelData?[0])
+    let feed = PreviewFeed()
+    defer { feed.finish() }
+    #expect(feed.signal(at: .now) == .noInput)
+    buffer.frameLength = 2
+    samples[0] = 0
+    samples[1] = 0
+    feed.accept(buffer)
+    #expect(feed.signal(at: .now) == .quiet)
+    samples[1] = -0.25
+    feed.accept(buffer)
+    #expect(feed.signal(at: .now) == .listening)
+    #expect(feed.signal(at: .now + .seconds(5)) == .noInput)
+}
+
 @Test("Live preview detects language and emits text before stop at 48 kHz",
       .enabled(if: ProcessInfo.processInfo.environment["BRAIN_SPEECH_PCM"] != nil))
 func preview() async throws {

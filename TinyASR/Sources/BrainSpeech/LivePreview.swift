@@ -266,16 +266,13 @@ public final class PreviewFeed: Sendable {
             markLost()
             return
         }
-        #if os(macOS)
+        // Both the iPhone and Mac captions check input freshness before showing words.
         let audible = samples.contains { abs($0) >= 0.001 }
         let signalTime = lock.withLock {
             lastInput = .now
             if audible { lastSignal = lastInput }
             return lastSignal
         }
-        #else
-        let signalTime: ContinuousClock.Instant? = nil
-        #endif
         if case .dropped = pipe.continuation.yield(Block(samples: samples, rate: buffer.format.sampleRate, signalTime: signalTime)) {
             markLost()
         }
