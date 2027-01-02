@@ -12,7 +12,7 @@
     {
       "id": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
       "localizations": [],
-      "name": "Brain MCP",
+      "name": "Transcription Stream MCP",
       "subscriptions": [
         {
           "adHocOffers": [],
@@ -24,14 +24,14 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "Notify ChatGPT when Drive confirms a transcript.",
-              "displayName": "Brain MCP Monthly",
+              "description": "Monthly. Live Watch text to Drive and ChatGPT alerts.",
+              "displayName": "Transcription Stream MCP",
               "locale": "en_US"
             }
           ],
           "productID": "com.deemidroll.brain.ios.trigger.monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Brain MCP Monthly",
+          "referenceName": "Transcription Stream MCP Monthly",
           "subscriptionGroupID": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
           "type": "RecurringSubscription"
         },
@@ -45,14 +45,14 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "Notify ChatGPT when Drive confirms a transcript.",
-              "displayName": "Brain MCP Yearly",
+              "description": "Yearly. Live Watch text to Drive and ChatGPT alerts.",
+              "displayName": "Transcription Stream MCP",
               "locale": "en_US"
             }
           ],
           "productID": "com.deemidroll.brain.ios.trigger.yearly",
           "recurringSubscriptionPeriod": "P1Y",
-          "referenceName": "Brain MCP Yearly",
+          "referenceName": "Transcription Stream MCP Yearly",
           "subscriptionGroupID": "2E1029DF-1114-48BD-9B8D-DD21B0596C7C",
           "type": "RecurringSubscription"
         }

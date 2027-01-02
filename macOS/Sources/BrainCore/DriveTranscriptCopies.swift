@@ -29,10 +29,14 @@ public actor DriveTranscriptCopies {
     private nonisolated let root: URL
     private nonisolated let staging = NSLock()
 
+    // The commerce check is independent of permission to notify an assistant.
+    private let streamThrough: @Sendable () async -> Date?
     init(root: URL? = nil, suite: String? = nil,
+         streamThrough: @escaping @Sendable () async -> Date? = { await BrainTrigger.streamThrough() },
          alert: @escaping @Sendable (DriveWatchUpdate) async -> Void = { update in
              await BrainTrigger.shared.saved(update)
          }) {
+        self.streamThrough = streamThrough
         self.alert = alert
         self.suite = suite
         self.root = root ?? URL.applicationSupportDirectory.appending(path: "BrainDrivePending")
@@ -91,7 +95,8 @@ public actor DriveTranscriptCopies {
     }
 
     public func liveGrant(for request: WatchDriveRequest) async throws -> WatchDriveGrant {
-        guard let grant = destination, let folder = grant.cloud, request.started >= grant.since,
+        guard let through = await streamThrough(), through > Date(),
+              let grant = destination, let folder = grant.cloud, request.started >= grant.since,
               request.started.timeIntervalSinceNow < 60,
               request.renewing != nil || request.resume != nil || request.started.timeIntervalSinceNow > -120 else { throw DriveFailure.cancelled }
         let api = remote ?? DriveRemote(id: grant.id)
@@ -106,8 +111,9 @@ public actor DriveTranscriptCopies {
             guard cursor.count > 0, state.number == cursor.count, state.confirmedHash == cursor.digest
             else { throw DriveFailure.unconfirmed }
         } else if request.renewing == nil && state.number != 0 { throw DriveFailure.cancelled }
+        guard through > Date() else { throw DriveFailure.cancelled }
         return WatchDriveGrant(session: request.session, started: request.started, folder: folder, file: state.fileID,
-                               access: access, expires: expires, resume: request.resume)
+                               access: access, expires: min(expires, through), resume: request.resume)
     }
 
     public nonisolated func valid(_ grant: WatchDriveGrant) -> Bool {
@@ -115,7 +121,7 @@ public actor DriveTranscriptCopies {
         return current.cloud == grant.folder && grant.started >= current.since && grant.expires > Date()
     }
 
-    private func deliver(_ pending: URL, grant: Destination, api: DriveRemote) async throws {
+    private func deliver(_ pending: URL, grant: Destination, api: DriveRemote, live: Bool) async throws {
         guard let folder = grant.cloud else { throw DriveFailure.cancelled }
         let base = pending.deletingLastPathComponent()
         let update: DriveWatchUpdate
@@ -152,15 +158,30 @@ public actor DriveTranscriptCopies {
         } else {
             // A later WC transfer can arrive first. Do not reserve another file
             // or send out of order while waiting for the start of this session.
-            guard update.number == 1 else { throw DriveFailure.unconfirmed }
+            guard update.number == 1 || (watch && update.final && !live) else { throw DriveFailure.unconfirmed }
             guard verified == nil else { throw DriveFailure.unconfirmed }
             state = try await reserve(stateFile, grant: grant, api: api)
         }
         let local = base.appending(path:"Staging",directoryHint:.isDirectory)
+        var folded = [URL]()
         if state.number < update.number {
-            guard update.number == state.number + 1 else { throw DriveFailure.unconfirmed }
+            let completedOnly = watch && update.final && !live
+            guard update.number == state.number + 1 || completedOnly else { throw DriveFailure.unconfirmed }
             if watch {
                 try fm.createDirectory(at:local,withIntermediateDirectories:true)
+                // Join queued phrases only in private staging. A missing part aborts
+                // the write. The receipt makes a retry after a crash idempotent.
+                if completedOnly {
+                    for index in state.number..<(update.number - 1) {
+                        let url = base.appending(path: update.id.uuidString + String(format: "-%012lld.watch", Int64(index)))
+                        let part = try JSONDecoder().decode(DriveWatchPhrase.self, from: Data(contentsOf: url))
+                        guard part.id == update.id, part.index == index, part.started == update.started, !part.final else {
+                            throw DriveFailure.unconfirmed
+                        }
+                        _ = try DriveWatchJournal.deliver(url, to: local, singleFile: false, privateSpool: true)
+                        folded.append(url)
+                    }
+                }
                 _ = try DriveWatchJournal.deliver(pending, to: local, singleFile: false, privateSpool: true)
                 body = try Data(contentsOf:local.appending(path:name))
             } else { body = try Data(contentsOf:pending) }
@@ -184,10 +205,11 @@ public actor DriveTranscriptCopies {
             }
             guard destination?.id == grant.id else { throw DriveFailure.cancelled }
             // Persist the alert before marking this revision delivered. Retries are idempotent on the server.
-            if verified?.alerted != true { await alert(update) }
+            if live && verified?.alerted != true { await alert(update) }
             guard destination?.id == grant.id else { throw DriveFailure.cancelled }
             try JSONEncoder().encode(receipt).write(to:stateFile,options:.atomic)
         }
+        for url in folded { try? fm.removeItem(at: url) }
         if watch && update.final { try? fm.removeItem(at:local.appending(path:name)) }
         try fm.removeItem(at:pending)
     }
@@ -231,8 +253,8 @@ public actor DriveTranscriptCopies {
                         return lhs < rhs
                     }
                 guard !jobs.isEmpty else { break }
-                foundWork = true
-                status("Verifying uploads with Google Drive…")
+                let through = await streamThrough()
+                var held = false
                 var blocked = Set<String>()
                 issue = nil
                 for job in jobs {
@@ -241,7 +263,21 @@ public actor DriveTranscriptCopies {
                     if let latest = prioritySession, latest.uuidString != group { break }
                     if blocked.contains(group) { continue }
                     do {
-                        try await deliver(job, grant: grant, api: api)
+                        let live = (through ?? .distantPast) > Date()
+                        if !live && job.pathExtension == "watch" {
+                            let part = try JSONDecoder().decode(DriveWatchPhrase.self, from: Data(contentsOf: job))
+                            if !part.final && part.verified == nil {
+                                // Replayed parts of an already committed file can be discarded.
+                                let url = base.appending(path: part.id.uuidString + ".drive")
+                                if let bytes = try? Data(contentsOf: url),
+                                   let prior = try? JSONDecoder().decode(DriveRemote.Receipt.self, from: bytes),
+                                   prior.number > part.index { try? FileManager.default.removeItem(at: job) }
+                                else { held = true }
+                                continue
+                            }
+                        }
+                        foundWork = true
+                        try await deliver(job, grant: grant, api: api, live: live)
                         madeProgress = true
                     }
                     catch {
@@ -253,6 +289,7 @@ public actor DriveTranscriptCopies {
                         }
                     }
                 }
+                if held && !foundWork && issue == nil { status("Watch transcript will upload after Stop.") }
             } catch { issue = "Check storage for pending copies." }
             // An unrelated conflict must not suppress a rescan requested by
             // Watch during an upload. Only an incoming request sets rescan.
@@ -295,8 +332,7 @@ public actor DriveTranscriptCopies {
         let grant = Destination(since: Date(), bookmark: bookmark, id: UUID(), watchMode: watchMode)
         defaults.set(try JSONEncoder().encode(grant), forKey: Self.destinationKey)
         defaults.set(folder.path(percentEncoded: false), forKey: Self.pathKey)
-        status(watchMode == .journal ? "Live Apple Watch journal · Watch only" :
-            watchMode == .sessions ? "Live Apple Watch sessions · Other transcripts on completion" : "Completed transcripts only")
+        status(watchMode == .journal ? "Apple Watch journal" : "Connected to folder.")
     }
 
     public func disable() {
@@ -361,9 +397,17 @@ public actor DriveTranscriptCopies {
 
     /// A file in the local spool is not a cloud receipt. Stop requiring one
     /// when the user disables Drive or switches grants during a delivery.
-    public func awaitingWatchConfirmation(id: UUID, started: Date, index: Int) -> Bool {
+    public func awaitingWatchConfirmation(id: UUID, started: Date, index: Int) async -> Bool {
         guard let grant = destination, grant.cloud != nil, started >= grant.since else { return false }
-        let file = root.appending(path: grant.id.uuidString).appending(path: id.uuidString + ".drive")
+        let folder = root.appending(path: grant.id.uuidString)
+        let pending = folder.appending(path: id.uuidString + String(format: "-%012lld.watch", Int64(index)))
+        if let bytes = try? Data(contentsOf: pending),
+           let part = try? JSONDecoder().decode(DriveWatchPhrase.self, from: bytes),
+           !part.final, part.verified == nil, (await streamThrough() ?? .distantPast) <= Date() {
+            // The phone already owns both a durable queue item and the Inbox line.
+            return false
+        }
+        let file = folder.appending(path: id.uuidString + ".drive")
         guard let data = try? Data(contentsOf: file),
               let receipt = try? JSONDecoder().decode(DriveRemote.Receipt.self, from: data) else { return true }
         return receipt.confirmedHash == nil || receipt.number <= index
@@ -413,10 +457,23 @@ public actor DriveTranscriptCopies {
             guard !stale, try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == !journal else {
                 throw CocoaError(.fileWriteNoPermission)
             }
+            // Folder-provider and single-journal exports follow the same plan.
+            let through = await streamThrough()
+            guard destination?.id == grant.id else { return }
+            let finished = Set(files.compactMap { url -> UUID? in
+                guard url.pathExtension == "watch", let data = try? Data(contentsOf: url),
+                      let part = try? JSONDecoder().decode(DriveWatchPhrase.self, from: data), part.final else { return nil }
+                return part.id
+            })
+            var held = false
             var pending = 0
             for file in files {
                 do {
                     if file.pathExtension == "watch" {
+                        if (through ?? .distantPast) <= Date() {
+                            let phrase = try JSONDecoder().decode(DriveWatchPhrase.self, from: Data(contentsOf: file))
+                            guard finished.contains(phrase.id) else { held = true; continue }
+                        }
                         _ = try DriveWatchJournal.deliver(file, to: url, singleFile: journal)
                         try FileManager.default.removeItem(at: file)
                         continue
@@ -435,6 +492,7 @@ public actor DriveTranscriptCopies {
                     try FileManager.default.removeItem(at: file)
                 } catch { pending += 1 }
             }
+            if held && pending == 0 { status("Watch transcript will upload after Stop."); return }
             status(pending == 0 ? "Saved to folder. Check sync in Google Drive." :
                     "\(pending) pending. Check folder access or conflicting files.")
         } catch { status("Copies pending. Check folder access and retry.") }

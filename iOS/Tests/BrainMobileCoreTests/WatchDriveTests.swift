@@ -9,7 +9,7 @@ private struct WatchDriveTest {
     var drive: URL { root.appending(path: "Drive") }
     var file: URL { drive.appending(path: "Brain Watch.txt") }
     var inbox: URL { root.appending(path: "Inbox") }
-    var copies: DriveTranscriptCopies { DriveTranscriptCopies(root: root.appending(path: "Pending"), suite: suite) }
+    var copies: DriveTranscriptCopies { DriveTranscriptCopies(root: root.appending(path: "Pending"), suite: suite, streamThrough: { .distantFuture }) }
     func prepare() throws {
         try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
         try Data().write(to: file)
@@ -290,4 +290,22 @@ private struct WatchDriveTest {
     }
     let body = try String(contentsOf: t.inbox.appending(path: parts[0].filename), encoding: .utf8)
     #expect(body.components(separatedBy: "phrase ").count == 4)
+}
+
+@Test func watchDriveFreeFolderWaitsForStopAndKeepsLocalText() async throws {
+    let t = WatchDriveTest()
+    defer { t.cleanup() }
+    try t.prepare()
+    let copies = DriveTranscriptCopies(root: t.root.appending(path:"Pending"), suite:t.suite, streamThrough: { nil })
+    try await copies.select(t.drive,watchMode:.sessions)
+    let id = UUID(), created = Date()
+    let first = DictationPart(id:id,created:created,index:0,text:"First",final:false)
+    let end = DictationPart(id:id,created:created,index:1,text:"Last",final:true)
+    #expect(first.saveOnPhone(in:t.inbox,copies:copies).receipt == .saved)
+    await copies.retry()
+    #expect(try FileManager.default.contentsOfDirectory(atPath:t.inbox.path).isEmpty == false)
+    #expect(try FileManager.default.contentsOfDirectory(atPath:t.drive.path).count == 1)
+    #expect(end.saveOnPhone(in:t.inbox,copies:copies).receipt == .saved)
+    await copies.retry()
+    #expect(try FileManager.default.contentsOfDirectory(atPath:t.drive.path).count == 2)
 }

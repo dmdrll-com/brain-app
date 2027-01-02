@@ -151,6 +151,20 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    // StoreKit supplies signed entitlements even when the user hasn't connected
+    // ChatGPT. A purchase never implies consent to send metadata to an assistant.
+    static func streamThrough() async -> Date? {
+        for await entitlement in StoreKit.Transaction.currentEntitlements {
+            guard case .verified(let tx) = entitlement, ids.contains(tx.productID),
+                  tx.revocationDate == nil, !tx.isUpgraded else { continue }
+            if let expiry = tx.expirationDate, expiry > Date() { return expiry }
+            if let status = await tx.subscriptionStatus, status.state == .inGracePeriod,
+               case .verified(let renewal) = status.renewalInfo,
+               let grace = renewal.gracePeriodExpirationDate, grace > Date() { return grace }
+        }
+        return nil
+    }
+
     func observe() {
         guard listener == nil else { return }
         storefrontListener = Task {
@@ -158,6 +172,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
         listener = Task {
             for await result in StoreKit.Transaction.updates where Self.ids.contains(result.unsafePayloadValue.productID) {
+                if case .verified(let tx) = result, tx.revocationDate != nil {
+                    NotificationCenter.default.post(name: DriveTranscriptCopies.watchRevocation, object: nil)
+                }
                 guard !UserDefaults.standard.bool(forKey: Self.deleted) else { continue }
                 do { try await self.verify(result) }
                 catch { status = "Check your purchase with Restore Purchases." }
@@ -577,8 +594,8 @@ struct BrainTriggerView: View {
     private var subscription: some View {
         NavigationStack {
             Form {
-                Section("Subscription") {
-                    Text("Subscribe for automatic alerts in ChatGPT. Transcription and Google Drive export are free.").font(.callout)
+                Section("Transcription Stream MCP") {
+                    Text("Stream Watch text to one Google Drive file and trigger ChatGPT as you speak. On-device transcription and uploads after Stop are free.").font(.callout)
                     LabeledContent("Status") { Text(LocalizedStringKey(model.planLabel)) }
                     if model.active, let date = model.validUntil {
                         LabeledContent("Access through", value: date.formatted(date: .abbreviated, time: .shortened))
@@ -595,7 +612,7 @@ struct BrainTriggerView: View {
                         }
                         ForEach(model.products, id: \.id) { product in
                             let monthly = product.id.hasSuffix(".monthly")
-                            let plan = monthly ? String(localized: "Brain MCP Monthly") : String(localized: "Brain MCP Yearly")
+                            let plan = monthly ? String(localized: "Monthly") : String(localized: "Yearly")
                             Button(plan + " · " + product.displayPrice + (monthly ? String(localized: " / month") : String(localized: " / year"))) {
                                 Task { await model.purchase(product) }
                             }

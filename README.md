@@ -76,9 +76,9 @@ seven days. Use Reconnect with the original account to resume pending copies.
 Brain requests \`drive.file\` access. It creates a private Brain folder in
 My Drive and uses one UTF-8 file per new session. File names include a UUID.
 Keep this folder and its files private and unedited. Your Markdown Inbox
-remains independent. Dictation and Drive copies are free.
+remains independent. On-device dictation and completed Drive exports are free. **Transcription Stream MCP** includes live Watch uploads and optional ChatGPT alerts. Reading files requires separate Google Drive permission.
 
-* On Apple Watch, start dictation with the paired iPhone nearby. With Drive
+* With an active subscription, start Apple Watch dictation with the paired iPhone nearby. With Drive
   connected, the phone reserves a single file ID and supplies a short-lived
   Google access token through an interactive WatchConnectivity reply. The
   Watch keeps this in memory for the session. The refresh token stays in
@@ -95,7 +95,7 @@ remains independent. Dictation and Drive copies are free.
   phone during setup can delay delivery. Open Brain on iPhone to catch up.
   Disconnecting Drive stops new grants and sends a stop request to Watch.
   An unreachable Watch can continue until its temporary access expires.
-* iPhone and Mac upload completed notes after saving them locally.
+* Without a subscription, Watch notes are queued privately on iPhone until Stop. A gap holds the final upload until every phrase is available. iPhone and Mac upload completed notes after saving them locally.
 * Brain reserves the Drive ID before uploading and reads the file metadata
   back from Google. The parent, file ID, session, privacy, size and SHA-256
   must match before an alert can be queued. Automatic retries use the same file ID.

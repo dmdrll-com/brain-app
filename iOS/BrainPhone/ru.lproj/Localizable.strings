@@ -76,8 +76,8 @@
 "Enable transcript alerts?" = "Включить уведомления о транскрипциях?";
 "Allow Transcript Alerts" = "Разрешить уведомления";
 "Cancel" = "Отмена";
-"Brain MCP Monthly" = "Brain MCP на месяц";
-"Brain MCP Yearly" = "Brain MCP на год";
+"Monthly" = "На месяц";
+"Yearly" = "На год";
 " / month" = " в месяц";
 " / year" = " в год";
 "Restore Purchases" = "Восстановить покупки";
@@ -94,7 +94,7 @@
 "Disconnect Brain MCP?" = "Отключить Brain MCP?";
 "Delete Brain MCP Data" = "Удалить данные Brain MCP";
 "TestFlight purchases are free. Apple’s test store may show a different currency." = "Покупки в TestFlight бесплатны. В тестовом магазине Apple валюта может отличаться.";
-"Subscribe for automatic alerts in ChatGPT. Transcription and Google Drive export are free." = "Подписка включает автоматические уведомления в ChatGPT. Транскрипция и экспорт в Google Drive бесплатны.";
+"Stream Watch text to one Google Drive file and trigger ChatGPT as you speak. On-device transcription and uploads after Stop are free." = "Фразы с часов поступают в один файл Google Drive и запускают ChatGPT во время диктовки. Распознавание на устройстве и отправка после остановки бесплатны.";
 "Brain MCP alerts ChatGPT when Google Drive confirms a new transcript or update. To let ChatGPT read the text, connect the same Drive account in ChatGPT." = "Brain MCP уведомляет ChatGPT после сохранения транскрипции или её обновления на Google Диске. Для чтения текста подключите тот же аккаунт Google Drive в ChatGPT.";
 "For new iPhone, iPad and paired Watch sessions, Brain and connected assistants receive a session ID, update time, part number and end flag after Google Drive confirms the save. Alerts contain no audio or transcript text." = "После сохранения в Google Drive Brain и подключённые ассистенты получат идентификатор нового сеанса, время обновления, номер фрагмента и признак завершения. Это относится и к сеансам с часов. В уведомлении нет звука и текста транскрипции.";
 "This discards pending uploads and stops alerts on this device. Your Inbox and existing Drive files stay in place." = "Очередь отправки будет очищена, уведомления на этом устройстве отключатся. Файлы во «Входящих» и Google Drive сохранятся.";

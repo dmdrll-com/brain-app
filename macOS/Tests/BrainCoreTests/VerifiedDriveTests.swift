@@ -68,7 +68,7 @@ private actor FakeDrive {
     let api = DriveRemote(id:grant,tokens:.init(access_token:"fixture",refresh_token:nil,expires_in:3600),
                           transport:{ try await backend.call($0) })
     func newWriter() -> DriveTranscriptCopies {
-        DriveTranscriptCopies(root:root,suite:grant.uuidString,alert:{ await backend.publish($0) })
+        DriveTranscriptCopies(root:root,suite:grant.uuidString,streamThrough: { .distantFuture }, alert:{ await backend.publish($0) })
     }
     defer { try? fm.removeItem(at:root); UserDefaults.standard.removePersistentDomain(forName:grant.uuidString) }
     let start = Date()
@@ -118,7 +118,7 @@ private actor FakeDrive {
     try fm.createDirectory(at:folder,withIntermediateDirectories:true)
     let observer = FakeDrive()
     let writer = DriveTranscriptCopies(root:root.appending(path:"Queue"),suite:suite,
-                                      alert:{ await observer.publish($0) })
+                                      streamThrough: { .distantFuture }, alert:{ await observer.publish($0) })
     try await writer.select(folder,watchMode:.sessions)
     for source in ["iPhone","Mac"] {
         await writer.enqueue(id:UUID(),started:.now,source:source,text:"Local save")
@@ -174,7 +174,7 @@ private actor ReadbackGate {
         }
         return response
     }
-    let copies = DriveTranscriptCopies(root: root, suite: grant.uuidString, alert: { await backend.publish($0) })
+    let copies = DriveTranscriptCopies(root: root, suite: grant.uuidString, streamThrough: { .distantFuture }, alert: { await backend.publish($0) })
     defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.removePersistentDomain(forName: grant.uuidString) }
     try await copies.activate(id: grant, cloud: "folder", api: api, since: .distantPast)
     let other = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
@@ -245,7 +245,7 @@ private actor SignalFixture {
     let start = Date()
     let api = DriveRemote(id: grantID, tokens: .init(access_token: "fixture", refresh_token: "never-transfer", expires_in: 3600),
                           transport: { try await drive.call($0) })
-    let phone = DriveTranscriptCopies(root: root, suite: grantID.uuidString, alert: { await drive.publish($0) })
+    let phone = DriveTranscriptCopies(root: root, suite: grantID.uuidString, streamThrough: { .distantFuture }, alert: { await drive.publish($0) })
     try await phone.activate(id: grantID, cloud: "folder", api: api, since: start)
     let request = WatchDriveRequest(session: session, started: start)
     var grant = try await phone.liveGrant(for: request)
@@ -308,7 +308,7 @@ private actor SignalFixture {
     let start = Date()
     let api = DriveRemote(id: account, tokens: .init(access_token: "fixture", refresh_token: nil, expires_in: 3600),
                           transport: { try await drive.call($0) })
-    let phone = DriveTranscriptCopies(root: folder, suite: account.uuidString, alert: { await drive.publish($0) })
+    let phone = DriveTranscriptCopies(root: folder, suite: account.uuidString, streamThrough: { .distantFuture }, alert: { await drive.publish($0) })
     try await phone.activate(id: account, cloud: "folder", api: api, since: start)
     var prefix = WatchDrivePrefix(session: id, started: start)
     let initial = try await phone.liveGrant(for: prefix.request(file: nil))
@@ -369,4 +369,83 @@ private actor SignalFixture {
     #expect(lines.map { $0.split(separator: " ").last } == ["first", "second", "third"])
     await phone.disable()
     await #expect(throws: DriveFailure.self) { _ = try await phone.liveGrant(for: request) }
+}
+
+@Test func freeWatchDriveQueuesUntilEndAndUploadsOnceAcrossRestart() async throws {
+    let fm = FileManager.default, account = UUID(), id = UUID(), start = Date()
+    let root = fm.temporaryDirectory.appending(path: account.uuidString)
+    defer { try? fm.removeItem(at: root); UserDefaults.standard.removePersistentDomain(forName: account.uuidString) }
+    let backend = FakeDrive()
+    let api = DriveRemote(id:account, tokens:.init(access_token:"fixture",refresh_token:nil,expires_in:3600),
+                          transport:{ try await backend.call($0) })
+    func writer() -> DriveTranscriptCopies {
+        DriveTranscriptCopies(root: root, suite: account.uuidString, streamThrough: { nil },
+                              alert: { await backend.publish($0) })
+    }
+    let first = writer()
+    try await first.activate(id:account,cloud:"folder",api:api,since:.distantPast)
+    let request = WatchDriveRequest(session:id,started:start)
+    await #expect(throws: DriveFailure.self) { _ = try await first.liveGrant(for: request) }
+    #expect(try first.stageWatch(id:id,started:start,index:0,text:"One",final:false,from:nil,to:nil))
+    await first.retry()
+    #expect(await !first.awaitingWatchConfirmation(id:id,started:start,index:0))
+    #expect(await backend.writes == 0)
+    #expect(await backend.next == 0)
+    let next = writer()
+    try await next.activate(id:account,cloud:"folder",api:api,since:.distantPast)
+    #expect(try next.stageWatch(id:id,started:start,index:2,text:"",final:true,from:nil,to:nil))
+    await next.retry()
+    #expect(await backend.writes == 0)
+    #expect(await next.awaitingWatchConfirmation(id:id,started:start,index:2))
+    #expect(try next.stageWatch(id:id,started:start,index:1,text:"Two",final:false,from:nil,to:nil))
+    await next.retry()
+    #expect(try next.stageWatch(id:id,started:start,index:0,text:"One",final:false,from:nil,to:nil))
+    #expect(try next.stageWatch(id:id,started:start,index:2,text:"",final:true,from:nil,to:nil))
+    await next.retry()
+    #expect(await backend.writes == 1)
+    #expect(await backend.alerts.isEmpty)
+    let file = try #require(await backend.files["file1"])
+    let lines = String(decoding:file,as:UTF8.self).split(separator:"\n")
+    #expect(lines.count == 3)
+    #expect(lines.first?.hasSuffix("One") == true)
+    #expect(lines.last?.contains("#3 END") == true)
+    #expect(await !next.awaitingWatchConfirmation(id:id,started:start,index:2))
+    for source in ["iPhone","Mac"] {
+        await next.enqueue(id: UUID(), started:start,source:source,text:"Free export.")
+    }
+    #expect(await backend.writes == 3)
+    #expect(await backend.alerts.isEmpty)
+}
+
+@Test func watchDriveAtExpiryKeepsTheSameFileAndCompletesForFree() async throws {
+    let fm = FileManager.default, account = UUID(), id = UUID(), start = Date()
+    let root = fm.temporaryDirectory.appending(path:account.uuidString)
+    defer { try? fm.removeItem(at:root); UserDefaults.standard.removePersistentDomain(forName:account.uuidString) }
+    let backend = FakeDrive()
+    let api = DriveRemote(id:account, tokens:.init(access_token:"fixture",refresh_token:nil,expires_in:3600),
+                          transport:{ try await backend.call($0) })
+    let expiry = start.addingTimeInterval(120)
+    let paid = DriveTranscriptCopies(root:root,suite:account.uuidString,streamThrough:{ expiry },
+                                     alert:{ await backend.publish($0) })
+    try await paid.activate(id:account,cloud:"folder",api:api,since:.distantPast)
+    let grant = try await paid.liveGrant(for: WatchDriveRequest(session:id,started:start))
+    #expect(grant.expires == expiry)
+    #expect(try paid.stageWatch(id:id,started:start,index:0,text:"Before",final:false,from:nil,to:nil))
+    await paid.retry()
+    #expect(await backend.writes == 1)
+    let free = DriveTranscriptCopies(root:root,suite:account.uuidString,streamThrough:{ .distantPast },
+                                     alert:{ await backend.publish($0) })
+    try await free.activate(id:account,cloud:"folder",api:api,since:.distantPast)
+    let renewal = WatchDriveRequest(session:id,started:start,renewing:grant.file)
+    await #expect(throws: DriveFailure.self) { _ = try await free.liveGrant(for:renewal) }
+    #expect(try free.stageWatch(id:id,started:start,index:1,text:"After",final:false,from:nil,to:nil))
+    await free.retry()
+    #expect(await backend.writes == 1)
+    #expect(try free.stageWatch(id:id,started:start,index:2,text:"End",final:true,from:nil,to:nil))
+    await free.retry()
+    #expect(await backend.writes == 2)
+    #expect(await backend.files.count == 1)
+    #expect(await backend.alerts == ["1-false"])
+    let bytes = try #require(await backend.files[grant.file])
+    #expect(String(decoding:bytes,as:UTF8.self).split(separator:"\n").count == 3)
 }
