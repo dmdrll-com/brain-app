@@ -9,6 +9,13 @@ import UIKit
 #endif
 
 enum BrainPlan {
+    // A second device can have a different Keychain key. Only a verified
+    // Brain sign-in can identify its original StoreKit account on the server.
+    static func purchaseAccount(local: UUID, linked: Bool, server: String?) -> UUID? {
+        guard linked else { return local }
+        return server.flatMap(UUID.init(uuidString:))
+    }
+
     static func canQuote(store: String?, currency: String) -> Bool {
         guard let store else { return false }
         return store != "USA" || currency == "USD"
@@ -96,6 +103,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var products: [Product] = []
     @Published var status = ""
     @Published var active = false
+    @Published private var localExpiry: Date?
+    private var purchaseOwner: UUID?
+    var hasStorePlan: Bool { (localExpiry ?? .distantPast) > Date() }
     @Published private(set) var store: String?
     @Published private(set) var checked = false
     @Published private(set) var identityChecked = false
@@ -103,7 +113,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published private(set) var pendingAlerts = 0
     @Published private(set) var checking = true
     var planLabel: String {
-        BrainPlan.label(active: active, checked: checked, checking: checking, sandbox: sandbox)
+        BrainPlan.label(active: active || hasStorePlan, checked: checked, checking: checking, sandbox: sandbox)
     }
     private var storefrontListener: Task<Void, Never>?
     private var failures = 0
@@ -157,11 +167,17 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         for await entitlement in StoreKit.Transaction.currentEntitlements {
             guard case .verified(let tx) = entitlement, ids.contains(tx.productID),
                   tx.revocationDate == nil, !tx.isUpgraded else { continue }
-            if let expiry = tx.expirationDate, expiry > Date() { return expiry }
-            if let status = await tx.subscriptionStatus, status.state == .inGracePeriod,
-               case .verified(let renewal) = status.renewalInfo,
-               let grace = renewal.gracePeriodExpirationDate, grace > Date() { return grace }
+            if let expiry = await streamExpiry(tx) { return expiry }
         }
+        return nil
+    }
+
+    private static func streamExpiry(_ tx: StoreKit.Transaction) async -> Date? {
+        guard tx.revocationDate == nil, !tx.isUpgraded else { return nil }
+        if let expiry = tx.expirationDate, expiry > Date() { return expiry }
+        if let status = await tx.subscriptionStatus, status.state == .inGracePeriod,
+           case .verified(let renewal) = status.renewalInfo,
+           let grace = renewal.gracePeriodExpirationDate, grace > Date() { return grace }
         return nil
     }
 
@@ -203,9 +219,16 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     private func verify(_ result: VerificationResult<StoreKit.Transaction>) async throws {
         guard case .verified(let tx) = result, Self.ids.contains(tx.productID),
-              tx.appAccountToken == (try TriggerKey()).account else { throw TriggerFailure() }
-        let data = try JSONEncoder().encode(["signedTransaction":result.jwsRepresentation])
+              let owner = tx.appAccountToken else { throw TriggerFailure() }
         let test = tx.environment == .sandbox
+        localExpiry = await Self.streamExpiry(tx)
+        if owner != (try TriggerKey().account) {
+            guard test == sandbox, await loadIdentity(), !linked.isEmpty,
+                  purchaseOwner == owner else {
+                throw TriggerHTTP(code: 409)
+            }
+        }
+        let data = try JSONEncoder().encode(["signedTransaction":result.jwsRepresentation])
         let reply = try await post("receipt", data, test:test)
         if test != sandbox { stopLocal() }
         UserDefaults.standard.set(test,forKey:Self.sandboxKey)
@@ -263,9 +286,13 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             break
         }
         let received = await lookup.value
+        localExpiry = nil
         if let entitlement {
             do { try await verify(entitlement) }
-            catch {
+            catch let error as TriggerHTTP where error.code == 409 {
+                checked = false
+                status = "Sign in to Brain MCP on the device you subscribed on, then use the same sign-in here and restore purchases."
+            } catch {
                 if !active { checked = false }
                 status = active ? "Subscription active. Could not refresh the App Store receipt."
                                 : "Purchase found. Verification pending. Try Restore Purchases."
@@ -277,7 +304,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         await pricing.value
     }
     func purchase(_ product: Product) async {
-        guard !busy, !active, checked, Self.ids.contains(product.id) else { return }
+        guard !busy, !active, !hasStorePlan, checked, Self.ids.contains(product.id) else { return }
         busy = true
         defer { busy = false }
         guard let current = await Storefront.current, current.countryCode == store,
@@ -286,7 +313,11 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             return
         }
         do {
-            switch try await product.purchase(options: [.appAccountToken(try TriggerKey().account)]) {
+            guard await loadIdentity(), !active, let owner = purchaseOwner else {
+                if !active { status = "Could not verify your account. Refresh before subscribing." }
+                return
+            }
+            switch try await product.purchase(options: [.appAccountToken(owner)]) {
             case .success(let result): try await verify(result)
             case .pending: status = "Purchase pending."
             case .userCancelled: break
@@ -301,6 +332,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         identityChecked = true
         chatConnected = result["chatConnected"] as? Bool == true
         linked = loginOptions.filter(providers.contains)
+        guard let local = try? TriggerKey().account else { return false }
+        purchaseOwner = BrainPlan.purchaseAccount(local: local, linked: !linked.isEmpty,
+                                                  server: result["purchaseAccount"] as? String)
         if let paid = result["active"] as? Bool {
             active = paid
             checked = true
@@ -351,19 +385,36 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 status = "Sign-in did not return to Brain. Please try again."
                 return
             }
-            let finish = try await post("identity/finish", JSONEncoder().encode(["code": reply, "verifier": verifier]))
+            var credentials = ["code": reply, "verifier": verifier]
+            // A restored purchase must not silently create a second account
+            // when the original device hasn't linked its Brain sign-in yet.
+            for await result in StoreKit.Transaction.currentEntitlements {
+                guard case .verified(let tx) = result, Self.ids.contains(tx.productID),
+                      (tx.environment == .sandbox) == sandbox, let owner = tx.appAccountToken,
+                      owner != (try TriggerKey().account), await Self.streamExpiry(tx) != nil else { continue }
+                credentials["expectedOwner"] = owner.uuidString.lowercased()
+                break
+            }
+            let finish = try await post("identity/finish", JSONEncoder().encode(credentials))
             guard finish["provider"] as? String == provider else { throw TriggerFailure() }
             identityChecked = true
             linked = [provider]
             UserDefaults.standard.removeObject(forKey: Self.deleted)
             await loadIdentity()
             status = ""
+            if !active || hasStorePlan {
+                for await tx in StoreKit.Transaction.currentEntitlements where Self.ids.contains(tx.unsafePayloadValue.productID) {
+                    do { try await verify(tx) }
+                    catch { status = "Sign-in complete. Check your subscription with Restore Purchases." }
+                    break
+                }
+            }
         } catch {
             // An OAuth finish response may be lost after the single-use code
             // was redeemed. Reconcile via the authenticated device before retrying.
             if await loadIdentity(), linked.contains(provider) { status = ""; return }
             switch (error as? TriggerHTTP)?.code {
-            case 409: status = "This sign-in is linked to another Brain account. Use the same account as in ChatGPT."
+            case 409: status = "Sign in on the device you subscribed on first. Use that same Brain MCP sign-in here."
             case 403: status = "Sign-in expired or was declined. Start a new sign-in."
             case 429: status = "Too many requests. Try again in a minute."
             default: status = "Could not reach Brain MCP. Check your connection and try again."
@@ -606,7 +657,8 @@ struct BrainTriggerView: View {
                     if model.isTestFlightAccount {
                         Text("TestFlight purchases are free. Apple’s test store may show a different currency.").font(.footnote)
                     }
-                    if !model.active && model.checked && !model.checking {
+                    Text("One subscription covers iPhone, Apple Watch and Mac. Use the same App Store account and Brain MCP sign-in on both devices.").font(.footnote)
+                    if !model.active && !model.hasStorePlan && model.checked && !model.checking {
                         if model.products.isEmpty {
                             Text("Prices unavailable for this App Store. Check your Media & Purchases account and refresh.")
                         }
@@ -629,6 +681,7 @@ struct BrainTriggerView: View {
                     Link("Terms of Use", destination: URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
                 }
                 Section("Brain MCP") {
+                    Text("In one Apple Watch test, the first seven alerts reached Dot 4–8 seconds after each phrase. The eighth took 2 minutes 54 seconds. Delays can be longer.").font(.footnote)
                     Text("Brain MCP alerts ChatGPT when Google Drive confirms a new transcript or update. To let ChatGPT read the text, connect the same Drive account in ChatGPT.")
                     Link("Google Drive for ChatGPT", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
                     Link("Google Drive for Claude", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)

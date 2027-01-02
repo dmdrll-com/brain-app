@@ -130,6 +130,17 @@ private actor FakeDrive {
     #expect(await observer.alerts.isEmpty)
 }
 
+@Test func verifiedDrivePurchaseUsesTheSameAccountInBothDirections() {
+    let phone = UUID(), mac = UUID()
+    for (first, second) in [(phone, mac), (mac, phone)] {
+        #expect(BrainPlan.purchaseAccount(local: first, linked: false, server: nil) == first)
+        #expect(BrainPlan.purchaseAccount(local: second, linked: true, server: first.uuidString) == first)
+        #expect(BrainPlan.purchaseAccount(local: second, linked: true, server: nil) == nil)
+        #expect(BrainPlan.purchaseAccount(local: second, linked: true, server: "invalid") == nil)
+        #expect(BrainPlan.purchaseAccount(local: second, linked: false, server: first.uuidString) == second)
+    }
+}
+
 @Test func verifiedDriveSubscriptionIsIndependentOfStorePrices() {
     #expect(!BrainPlan.canQuote(store: "USA", currency: "RUB"))
     #expect(BrainPlan.canQuote(store: "USA", currency: "USD"))
