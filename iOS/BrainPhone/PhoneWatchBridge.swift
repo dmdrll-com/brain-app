@@ -66,7 +66,9 @@ private struct WatchReply: @unchecked Sendable {
 }
 
 extension PhoneWatchBridge {
-    private static let writer = DispatchQueue(label: "Brain.WatchMarkdown")
+    private static let ingress = DispatchQueue(label: "Brain.WatchDelivery", qos: .userInitiated)
+    private static let writer = DispatchQueue(label: "Brain.WatchMarkdown", qos: .utility)
+    @MainActor private static var writing = Set<String>()
 
     // Let a provider finish after a background WCSession wake. Expiry leaves
     // the durable queue intact for the next delivery or foreground launch.
@@ -84,36 +86,74 @@ extension PhoneWatchBridge {
         }
     }
 
+    @MainActor private final class PendingReply {
+        private var reply: WatchReply?
+        var inboxSaved = false
+        init(_ reply: WatchReply?) { self.reply = reply }
+
+        @discardableResult func send(_ receipt: DictationReceipt) -> Bool {
+            guard let reply else { return false }
+            self.reply = nil
+            reply.send(receipt.data)
+            return true
+        }
+    }
+
     private func write(_ part: DictationPart, reply: WatchReply? = nil) {
         Task { @MainActor in
-            let destination = try? RecordingDestinations.inboxFolder()
-            let background = DriveTranscriptCopies.enabled ? DeliveryTime() : nil
-            Self.writer.async {
-                let scoped = destination?.scope?.startAccessingSecurityScopedResource() ?? false
-                defer { if scoped { destination?.scope?.stopAccessingSecurityScopedResource() } }
-                let copies = DriveTranscriptCopies.shared
-                var delivery: Task<Void, Never>?
-                let result = part.saveOnPhone(in: destination?.folder, copies: copies, direct: reply != nil) {
-                    delivery = Task { await copies.retry() }
+            let background = DeliveryTime()
+            let copies = DriveTranscriptCopies.shared
+            let delivery = await withCheckedContinuation { continuation in
+                Self.ingress.async {
+                    continuation.resume(returning: part.prepareForPhone(copies: copies))
                 }
-                let earlyDelivery = delivery
-                defer {
-                    Task { @MainActor in
-                        if let earlyDelivery { await earlyDelivery.value }
-                        else if result.staged { await copies.retry() }
-                        background?.finish()
+            }
+            let upload = delivery.staged ? Task { await copies.retry(prioritizing: part.id) } : nil
+            defer {
+                Task { @MainActor in
+                    await upload?.value
+                    background.finish()
+                }
+            }
+
+            // A direct message and a queued WC transfer can deliver the same key.
+            // A pending receipt frees the next phrase but preserves the Watch copy.
+            guard Self.writing.insert(part.key).inserted else {
+                reply?.send((delivery.staged ? DictationReceipt.inboxPending : .saveFailed).data)
+                return
+            }
+            defer { Self.writing.remove(part.key) }
+            let waiting = PendingReply(reply)
+            let timeout = Task { @MainActor in
+                guard delivery.staged, reply != nil else { return }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                waiting.send(waiting.inboxSaved ? .drivePending : .inboxPending)
+            }
+            let result = await withCheckedContinuation { continuation in
+                Self.writer.async {
+                    let destination = try? RecordingDestinations.inboxFolder()
+                    let scoped = destination?.scope?.startAccessingSecurityScopedResource() ?? false
+                    defer { if scoped { destination?.scope?.stopAccessingSecurityScopedResource() } }
+                    let result = delivery.write(in: destination?.folder, direct: reply != nil)
+                    if result.receipt == .saved, !result.staged, part.final, DriveTranscriptCopies.enabled,
+                       let destination, let text = try? part.completedText(in: destination.folder) {
+                        Task { await copies.enqueue(id: part.id, started: part.created, source: "Apple Watch", text: text) }
                     }
+                    continuation.resume(returning: result)
                 }
-                guard result.receipt == .saved else {
-                    reply?.send(result.receipt.data)
-                    return
+            }
+            var receipt = result.receipt
+            if result.staged && !delivery.staged { await copies.retry(prioritizing: part.id) }
+            if receipt == .saved && result.staged {
+                waiting.inboxSaved = true
+                await upload?.value
+                if await copies.awaitingWatchConfirmation(id: part.id, started: part.created, index: part.index) {
+                    receipt = .drivePending
                 }
-                if !result.staged, part.final, DriveTranscriptCopies.enabled, let destination,
-                   let text = try? part.completedText(in: destination.folder) {
-                    Task { await copies.enqueue(id: part.id, started: part.created, source: "Apple Watch", text: text) }
-                }
-                if let reply { reply.send(DictationReceipt.saved.data) }
-                else { WCSession.default.transferUserInfo(["written": part.key]) }
+            }
+            timeout.cancel()
+            if !waiting.send(receipt) && receipt == .saved {
+                WCSession.default.transferUserInfo(["written": part.key])
             }
         }
     }

@@ -69,6 +69,13 @@ public struct CaptureLaunch: Sendable {
         return running ? .stop : .start
     }
 
+    /// The Watch Action Button is a command. A second press stops even
+    /// if the control has not received the first microphone heartbeat yet.
+    public static func watchPress(active: Bool, finishing: Bool) -> Action {
+        guard !finishing else { return .ignore }
+        return active ? .stop : .start
+    }
+
     private var pending: (time: ContinuousClock.Instant, activating: Bool)?
     public init() {}
 
@@ -150,7 +157,8 @@ public struct AllDayGate {
             cursor = 0
         }
         pcm += samples
-        remaining = triggered ? 24000 : max(0, remaining - samples.count)
+        // At 16 kHz a 900 ms pause seals a phrase for delivery.
+        remaining = triggered ? 14400 : max(0, remaining - samples.count)
         return (pcm, remaining == 0)
     }
 }

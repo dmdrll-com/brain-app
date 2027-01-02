@@ -70,8 +70,10 @@ private final class LiveInput: @unchecked Sendable {
             let text = try block.pcm.withUnsafeBufferPointer { try decoder.push($0) }
             decoded.wrappingAdd(UInt32(block.pcm.count), ordering: .relaxed)
             frames += block.pcm.count
-            let quiet = frames >= 240000 && samples.allSatisfy { abs($0) < 0.008 }
-            if block.close || quiet || frames >= 480000 {
+            // Prefer a pause, but seal a continuous monologue periodically
+            // so the phone can publish immutable phrases without waiting for Stop.
+            let quiet = frames >= 6 * 16000 && samples.allSatisfy { abs($0) < 0.008 }
+            if block.close || quiet || frames >= 12 * 16000 {
                 let result = try decoder.finish()
                 try await update(result.isEmpty ? (text.isEmpty ? previous : text) : result, true, start ?? time, time)
                 stream = nil
@@ -292,6 +294,15 @@ private final class LiveInput: @unchecked Sendable {
         if phase == .active { flush(); bridge.sendReports() }
     }
 
+    func handleActionButton() {
+        // Query the actual recorder, never the extension's cached display value.
+        switch CaptureLaunch.watchPress(active: active, finishing: finishing) {
+        case .start: handleCaptureLaunch()
+        case .stop: stop()
+        case .ignore: break
+        }
+    }
+
     func handleCaptureLaunch(request: Bool = true) {
         if launch.update(request: request, foreground: capturePhase == .active, busy: active || finishing,
                          activating: capturePhase == .inactive) {
@@ -317,8 +328,11 @@ private final class LiveInput: @unchecked Sendable {
             phraseStart = nil
             phraseEnd = nil
             index += 1
-            // Hand every sealed phrase to WatchConnectivity immediately,
-            // including later phrases while interactive delivery is unavailable.
+            // An earlier direct message may be waiting on a sleeping phone.
+            // Queue this new phrase now, without waiting for that message's reply.
+            if inFlight != nil, let data = try? JSONEncoder().encode(part) {
+                enqueue(part.key, data)
+            }
             flush()
         }
     }
@@ -354,7 +368,9 @@ private final class LiveInput: @unchecked Sendable {
         inFlight = nil
         // Only a direct request can mark the first outstanding part.
         if let original = try? Data(contentsOf: file) { enqueue(key, original) }
-        scheduleRetry()
+        delivery.deferTransport(for: key, seconds: retrySeconds)
+        if WCSession.default.isReachable && active { flush() }
+        else { scheduleRetry() }
     }
 
     func retryDelivery() {
@@ -380,6 +396,10 @@ private final class LiveInput: @unchecked Sendable {
             guard inFlight == nil else { return }
             if !session.isReachable {
                 enqueue(first.deletingPathExtension().lastPathComponent, try Data(contentsOf: first))
+                let current = files.filter { $0.lastPathComponent.hasPrefix(id.uuidString + "-") }
+                for file in current.suffix(8) where file != first {
+                    enqueue(file.deletingPathExtension().lastPathComponent, try Data(contentsOf: file))
+                }
                 for file in files.prefix(20) where file != first {
                     enqueue(file.deletingPathExtension().lastPathComponent, try Data(contentsOf: file))
                 }
@@ -393,7 +413,7 @@ private final class LiveInput: @unchecked Sendable {
             attempt = token
             timeout?.cancel()
             timeout = Task {
-                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 fallback(key, file: first, token: token)
             }
             // WatchConnectivity delivers both callbacks off the main actor, possibly
@@ -468,6 +488,9 @@ private final class LiveInput: @unchecked Sendable {
             self.engine = engine
             node.installTap(onBus: 0, bufferSize: 2048, format: nil, block: input.accept)
             try engine.start()
+            // Refresh the next action immediately. The complication still waits
+            // for real microphone frames before showing the recording dot.
+            BrainControlStatus.publish(Date())
             monitor(input, engine: engine, rate: format.sampleRate)
             mark("Loading TinyASR")
             let model = try await LiveInput.loadModel()

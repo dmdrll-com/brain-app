@@ -100,6 +100,29 @@ enum BrainControlStatus {
     }
 }
 
+#if os(watchOS)
+/// Keep the installed shortcut identifier and run the same command from Controls.
+/// A foreground stop needs no new microphone session or recording intent.
+struct RecordVoiceCommandIntent: AppIntent {
+    static let title: LocalizedStringResource = "Toggle Transcription"
+    static let description = IntentDescription("Start or stop transcription on this device.")
+    static var openAppWhenRun: Bool { true }
+    @available(watchOS 26, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+    @available(watchOS 27, *)
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
+
+    @MainActor
+    func perform() async -> some IntentResult {
+        #if !BRAIN_CONTROLS_EXTENSION
+        LiveNote.shared.handleActionButton()
+        #endif
+        return .result()
+    }
+}
+#endif
+
+// Retain the earlier SetValue intent for saved controls and iPhone.
 struct StartTranscriptionIntent: SetValueIntent, AudioRecordingIntent {
     static let title: LocalizedStringResource = "Toggle Transcription"
     static let isDiscoverable = false

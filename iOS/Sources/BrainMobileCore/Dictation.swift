@@ -185,10 +185,17 @@ public struct DictationDelivery: Sendable {
     public init() {}
 
     public mutating func deferRetry(for key: String, receipt: DictationReceipt, now: ContinuousClock.Instant = .now) {
-        // The phone already has this part in its durable Drive queue. Let the
-        // next phrase through, but retain the original until Markdown succeeds.
-        let blocked = receipt == .inboxPending ? key : String(key.prefix(36))
-        retryAt[blocked] = now.advanced(by: .seconds(60))
+        // The phone has staged this part. Let newer phrases through while
+        // retaining the original until the authorized destinations confirm.
+        let staged = receipt == .inboxPending || receipt == .drivePending
+        let blocked = staged ? key : String(key.prefix(36))
+        retryAt[blocked] = now.advanced(by: .seconds(receipt == .drivePending ? 15 : 60))
+    }
+
+    /// A missed WC reply does not mean the phone rejected the session.
+    /// Keep this file for replay and let newer phrases use the direct path.
+    public mutating func deferTransport(for key: String, seconds: Int, now: ContinuousClock.Instant = .now) {
+        retryAt[key] = now.advanced(by: .seconds(max(1, seconds)))
     }
 
     public mutating func retryNow() { retryAt.removeAll() }
@@ -208,7 +215,7 @@ public struct DictationDelivery: Sendable {
 
 /// Only 'saved' acknowledges a part. Older watches keep any other reply pending.
 public enum DictationReceipt: UInt8, Sendable {
-    case saved = 1, folderUnavailable, previousPartMissing, noteChanged, storageFull, driveQueue, saveFailed, inboxPending
+    case saved = 1, folderUnavailable, previousPartMissing, noteChanged, storageFull, driveQueue, saveFailed, inboxPending, drivePending
 
     public var data: Data { Data([rawValue]) }
 
@@ -234,20 +241,38 @@ public enum DictationReceipt: UInt8, Sendable {
         case .driveQueue: "Inbox saved. Check Drive copies on iPhone."
         case .saveFailed: "iPhone could not save a part. Text kept on Watch."
         case .inboxPending: "Queued for Drive. Inbox copy pending on iPhone."
+        case .drivePending: "Saved on iPhone. Waiting for Google Drive."
         }
     }
 }
 
 #if os(iOS) || os(macOS)
 extension DictationPart {
-    /// Called on the serial phone writer, with the selected folder's scope active.
-    /// Only the original Watch text can enter a previously authorized Drive queue.
+    /// The verified Drive queue is local to this device. It must be ready to
+    /// drain even when an earlier Inbox write is blocked inside a file provider.
+    public struct PhoneDelivery: Sendable {
+        fileprivate let part: DictationPart
+        fileprivate let copies: DriveTranscriptCopies
+        public let staged: Bool
+
+        public func write(in inbox: URL?, direct: Bool) -> (receipt: DictationReceipt, staged: Bool) {
+            part.writeOnPhone(in: inbox, copies: copies, direct: direct, early: staged)
+        }
+    }
+
+    public func prepareForPhone(copies: DriveTranscriptCopies) -> PhoneDelivery {
+        let staged = (try? copies.stageWatch(id: id, started: created, index: index, text: text, final: final,
+                                             from: phraseStart, to: phraseEnd, requireVerifiedDrive: true)) == true
+        return PhoneDelivery(part: self, copies: copies, staged: staged)
+    }
+
     public func saveOnPhone(in inbox: URL?, copies: DriveTranscriptCopies, direct: Bool = false, onStaged: (() -> Void)? = nil) -> (receipt: DictationReceipt, staged: Bool) {
-        // Start the private Drive upload before NSFileCoordinator can block
-        // on an iCloud download. Keep the Watch copy until Markdown is safe.
-        let early = (try? copies.stageWatch(id: id, started: created, index: index, text: text, final: final,
-                                            from: phraseStart, to: phraseEnd, requireVerifiedDrive: true)) == true
-        if early { onStaged?() }
+        let delivery = prepareForPhone(copies: copies)
+        if delivery.staged { onStaged?() }
+        return delivery.write(in: inbox, direct: direct)
+    }
+
+    private func writeOnPhone(in inbox: URL?, copies: DriveTranscriptCopies, direct: Bool, early: Bool) -> (receipt: DictationReceipt, staged: Bool) {
         let local: DictationReceipt
         if let inbox {
             do {

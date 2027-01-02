@@ -257,3 +257,37 @@ private struct WatchDriveTest {
     #expect(queuedBeforeInbox)
     #expect(result.staged && result.receipt == .saved)
 }
+
+@Test func watchDriveTimeoutDefersOnlyTheUnansweredMessage() throws {
+    let id = UUID(), start = ContinuousClock.now
+    let parts = (0...1).map { DictationPart(id: id, created: Date(), index: $0, text: "sample", final: false) }
+    let files = parts.map { URL(fileURLWithPath: "/tmp/" + $0.key + ".part") }
+    var delivery = DictationDelivery()
+    delivery.deferTransport(for: parts[0].key, seconds: 3, now: start)
+    #expect(delivery.next(in: files, prioritizing: id, now: start) == files[1])
+    #expect(delivery.next(in: files, prioritizing: id, now: start + .seconds(3)) == files[0])
+    delivery.deferRetry(for: parts[0].key, receipt: .drivePending, now: start)
+    #expect(delivery.next(in: files, prioritizing: id, now: start + .seconds(6)) == files[1])
+    #expect(delivery.next(in: files, prioritizing: id, now: start + .seconds(16)) == files[0])
+}
+
+@Test func watchDriveDoesNotWaitForThePreviousMarkdownWrite() async throws {
+    let t = WatchDriveTest()
+    defer { t.cleanup() }
+    let copies = t.copies, grant = UUID(), id = UUID(), start = Date()
+    try await copies.activate(id: grant, cloud: "fixture", api: DriveRemote(id: grant), since: .distantPast)
+    let parts = (0...2).map { DictationPart(id: id, created: start, index: $0, text: "phrase \($0)", final: false) }
+    // Simulate a blocked iCloud provider by withholding every Markdown write.
+    let deliveries = parts.map { $0.prepareForPhone(copies: copies) }
+    #expect(deliveries.allSatisfy { $0.staged })
+    let folder = t.root.appending(path: "Pending").appending(path: grant.uuidString)
+    let queued = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    #expect(queued.filter { $0.pathExtension == "watch" }.count == 3)
+    #expect(!FileManager.default.fileExists(atPath: t.inbox.path))
+    #expect(deliveries[0].write(in: nil, direct: true).receipt == .inboxPending)
+    for delivery in deliveries {
+        #expect(delivery.write(in: t.inbox, direct: true).receipt == .saved)
+    }
+    let body = try String(contentsOf: t.inbox.appending(path: parts[0].filename), encoding: .utf8)
+    #expect(body.components(separatedBy: "phrase ").count == 4)
+}

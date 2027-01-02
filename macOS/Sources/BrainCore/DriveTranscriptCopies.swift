@@ -48,8 +48,10 @@ public actor DriveTranscriptCopies {
     private var remote: DriveRemote?
     private var draining = false
     private var rescan = false
+    private var prioritySession: UUID?
+    private var waiters = [CheckedContinuation<Void, Never>]()
     private var timer: Task<Void,Never>?
-    private var retryDelay = 5
+    private var retryDelay = 2
     private let alert: @Sendable (DriveWatchUpdate) async -> Void
 
     func connect(tokens: DriveOAuth.Tokens) async throws {
@@ -105,6 +107,9 @@ public actor DriveTranscriptCopies {
         if fm.fileExists(atPath:stateFile.path) {
             state = try JSONDecoder().decode(DriveRemote.Receipt.self,from:Data(contentsOf:stateFile))
         } else {
+            // A later WC transfer can arrive first. Do not reserve another file
+            // or send out of order while waiting for the start of this session.
+            guard update.number == 1 else { throw DriveFailure.unconfirmed }
             state = try await api.reserve()
             guard destination?.id == grant.id else { throw DriveFailure.cancelled }
             try JSONEncoder().encode(state).write(to:stateFile,options:.atomic)
@@ -114,7 +119,7 @@ public actor DriveTranscriptCopies {
             guard update.number == state.number + 1 else { throw DriveFailure.unconfirmed }
             if watch {
                 try fm.createDirectory(at:local,withIntermediateDirectories:true)
-                _ = try DriveWatchJournal.deliver(pending,to:local,singleFile:false)
+                _ = try DriveWatchJournal.deliver(pending, to: local, singleFile: false, privateSpool: true)
                 body = try Data(contentsOf:local.appending(path:name))
             } else { body = try Data(contentsOf:pending) }
             let receipt = try await api.confirm(body,name:name,folder:folder,previous:state,session:update.id,part:update.number)
@@ -129,9 +134,20 @@ public actor DriveTranscriptCopies {
     }
 
     private func sync(_ grant: Destination) async {
-        if draining { rescan = true; return }
+        if draining {
+            rescan = true
+            // Keep the receiving iPhone's background task alive until this
+            // pass has also seen the newly arrived phrase.
+            await withCheckedContinuation { waiters.append($0) }
+            return
+        }
         draining = true
-        defer { draining = false }
+        defer {
+            draining = false
+            let pending = waiters
+            waiters.removeAll()
+            for waiter in pending { waiter.resume() }
+        }
         timer?.cancel()
         timer = nil
         let api = remote ?? DriveRemote(id:grant.id)
@@ -139,13 +155,22 @@ public actor DriveTranscriptCopies {
         let base = root.appending(path:grant.id.uuidString)
         var issue: String?
         var foundWork = false
+        var madeProgress = false
         repeat {
             rescan = false
+            let preferred = prioritySession.map { $0.uuidString + "-" }
+            prioritySession = nil
             guard destination?.id == grant.id else { return }
             do {
                 let jobs = try FileManager.default.contentsOfDirectory(at:base,includingPropertiesForKeys:nil)
                     .filter { $0.pathExtension == "watch" || $0.pathExtension == "txt" }
-                    .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                    .sorted {
+                        let lhs = $0.lastPathComponent, rhs = $1.lastPathComponent
+                        if let preferred, lhs.hasPrefix(preferred) != rhs.hasPrefix(preferred) {
+                            return lhs.hasPrefix(preferred)
+                        }
+                        return lhs < rhs
+                    }
                 guard !jobs.isEmpty else { break }
                 foundWork = true
                 status("Verifying uploads with Google Drive…")
@@ -154,8 +179,12 @@ public actor DriveTranscriptCopies {
                 for job in jobs {
                     guard destination?.id == grant.id else { return }
                     let group = job.pathExtension == "watch" ? String(job.lastPathComponent.prefix(36)) : job.lastPathComponent
+                    if let latest = prioritySession, latest.uuidString != group { break }
                     if blocked.contains(group) { continue }
-                    do { try await deliver(job,grant:grant,api:api) }
+                    do {
+                        try await deliver(job, grant: grant, api: api)
+                        madeProgress = true
+                    }
                     catch {
                         blocked.insert(group)
                         switch error {
@@ -166,9 +195,12 @@ public actor DriveTranscriptCopies {
                     }
                 }
             } catch { issue = "Check storage for pending copies." }
-        } while rescan && issue == nil
+            // An unrelated conflict must not suppress a rescan requested by
+            // Watch during an upload. Only an incoming request sets rescan.
+        } while rescan
         guard destination?.id == grant.id else { return }
         if foundWork || issue != nil { status(issue ?? "Verified on Google Drive.") }
+        if madeProgress { retryDelay = 2 }
         if issue != nil {
             let seconds = retryDelay
             retryDelay = min(300,seconds*2)
@@ -176,7 +208,7 @@ public actor DriveTranscriptCopies {
                 do { try await Task.sleep(for:.seconds(seconds)) } catch { return }
                 await self?.retry()
             }
-        } else { retryDelay = 5 }
+        } else { retryDelay = 2 }
     }
 
 
@@ -264,6 +296,16 @@ public actor DriveTranscriptCopies {
         }
     }
 
+    /// A file in the local spool is not a cloud receipt. Stop requiring one
+    /// when the user disables Drive or switches grants during a delivery.
+    public func awaitingWatchConfirmation(id: UUID, started: Date, index: Int) -> Bool {
+        guard let grant = destination, grant.cloud != nil, started >= grant.since else { return false }
+        let file = root.appending(path: grant.id.uuidString).appending(path: id.uuidString + ".drive")
+        guard let data = try? Data(contentsOf: file),
+              let receipt = try? JSONDecoder().decode(DriveRemote.Receipt.self, from: data) else { return true }
+        return receipt.confirmedHash == nil || receipt.number <= index
+    }
+
     /// Ordinary recordings and legacy folder grants export only on completion.
     public func enqueue(id: UUID, started: Date, source: String, text: String) async {
         guard let grant = destination, grant.watchMode != .journal, started >= grant.since, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -281,11 +323,15 @@ public actor DriveTranscriptCopies {
         await retry()
     }
 
-    public func retry() async {
+    public func retry(prioritizing session: UUID? = nil) async {
         guard let grant = destination else { return }
         let folder = root.appending(path: grant.id.uuidString)
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
-        if grant.cloud != nil { await sync(grant); return }
+        if grant.cloud != nil {
+            if let session { prioritySession = session }
+            await sync(grant)
+            return
+        }
         do {
             let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "txt" || $0.pathExtension == "watch" }

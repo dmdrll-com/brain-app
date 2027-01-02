@@ -394,15 +394,15 @@ final class MobileRecordingController: NSObject, ObservableObject {
 #if os(iOS)
 @MainActor
 enum RecordingDestinations {
-    private static let vaultKey = "brain.recording.obsidian-vault"
+    nonisolated private static let vaultKey = "brain.recording.obsidian-vault"
 
-    private static let folderKey = "brain.recording.markdown-folder"
+    nonisolated private static let folderKey = "brain.recording.markdown-folder"
 
-    private static let legacyInboxPath = "02 Projects/Brain/Meetings"
+    nonisolated private static let legacyInboxPath = "02 Projects/Brain/Meetings"
 
     static var usesDefaultInbox: Bool { !hasSelectedFolder }
 
-    static func inboxFolder() throws -> (folder: URL, scope: URL?) {
+    nonisolated static func inboxFolder() throws -> (folder: URL, scope: URL?) {
         if let shared = try SharedFolders.restore() {
             return (shared.inbox, shared.root)
         }
@@ -450,7 +450,7 @@ enum RecordingDestinations {
         SharedFolders.forget()
     }
 
-    private static func resolve(_ data: Data) -> URL? {
+    nonisolated private static func resolve(_ data: Data) -> URL? {
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale), !stale else { return nil }
         return url

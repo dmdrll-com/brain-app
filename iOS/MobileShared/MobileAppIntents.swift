@@ -1,6 +1,7 @@
 import AppIntents
 import BrainMobileCore
 
+#if os(iOS)
 // Retain the original identifier for Action Button assignments and saved shortcuts.
 struct RecordVoiceCommandIntent: AudioRecordingIntent {
     static let title: LocalizedStringResource = "Toggle Transcription"
@@ -9,12 +10,7 @@ struct RecordVoiceCommandIntent: AudioRecordingIntent {
     static var openAppWhenRun: Bool { true }
     @available(iOS 26, watchOS 26, *)
     static var supportedModes: IntentModes {
-        #if os(watchOS)
-        // Start the watch app directly. Shortcuts can reject dynamic continuations.
-        .foreground(.immediate)
-        #else
         [.background, .foreground(.dynamic)]
-        #endif
     }
     @available(iOS 27, watchOS 27, *)
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
@@ -26,7 +22,6 @@ struct RecordVoiceCommandIntent: AudioRecordingIntent {
     }
 }
 
-#if os(iOS)
 extension RecordVoiceCommandIntent: LiveActivityIntent {}
 #endif
 

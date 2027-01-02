@@ -152,3 +152,69 @@ private actor FakeDrive {
     #expect(throws: (any Error).self) { try Signal.encodeBatch([]) }
     #expect(throws: (any Error).self) { try Signal.encodeBatch(items + [items[0]]) }
 }
+
+private actor ReadbackGate {
+    private var released = false
+    private(set) var entered = false
+    func hold() async {
+        entered = true
+        while !released { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+    func release() { released = true }
+}
+
+@Test func verifiedDriveRescansDuringAnUploadDespiteAnotherSessionsGap() async throws {
+    let grant = UUID(), id = UUID(), start = Date()
+    let root = FileManager.default.temporaryDirectory.appending(path: grant.uuidString)
+    let backend = FakeDrive(), gate = ReadbackGate()
+    let api = DriveRemote(id: grant, tokens: .init(access_token: "fixture", refresh_token: nil, expires_in: 3600)) {
+        let response = try await backend.call($0)
+        if $0.httpMethod == "GET", $0.url?.lastPathComponent == "file1", response.1.statusCode == 200 {
+            await gate.hold()
+        }
+        return response
+    }
+    let copies = DriveTranscriptCopies(root: root, suite: grant.uuidString, alert: { await backend.publish($0) })
+    defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.removePersistentDomain(forName: grant.uuidString) }
+    try await copies.activate(id: grant, cloud: "folder", api: api, since: .distantPast)
+    let other = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+    try #require(try copies.stageWatch(id: other, started: start, index: 8, text: "older gap", final: false, from: nil, to: nil))
+    func stage(_ index: Int, final: Bool = false) throws {
+        try #require(try copies.stageWatch(id: id, started: start, index: index, text: final ? "" : "phrase \(index)",
+                                       final: final, from: nil, to: nil))
+    }
+    try stage(0)
+    let upload = Task { await copies.retry() }
+    for _ in 0..<300 {
+        if await gate.entered { break }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(await gate.entered)
+    #expect(await backend.alerts.isEmpty)
+    #expect(await copies.awaitingWatchConfirmation(id: id, started: start, index: 0))
+    // The second phrase comes in while the first confirmation is still pending.
+    try stage(1)
+    let second = Task { await copies.retry(prioritizing: id) }
+    try await Task.sleep(for: .milliseconds(30))
+    await gate.release()
+    await upload.value
+    await second.value
+    #expect(await backend.alerts == ["1-false", "2-false"])
+    #expect(await !copies.awaitingWatchConfirmation(id: id, started: start, index: 1))
+    #expect(await copies.awaitingWatchConfirmation(id: id, started: start, index: 2))
+    let prefix = try #require(await backend.files["file1"])
+    try stage(1)
+    try stage(2)
+    await copies.retry(prioritizing: id)
+    #expect(await backend.alerts == ["1-false", "2-false", "3-false"])
+    #expect(await backend.files.count == 1)
+    let live = try #require(await backend.files["file1"])
+    #expect(live.starts(with: prefix))
+    #expect(!String(decoding: live, as: UTF8.self).contains("END"))
+    try stage(3, final: true)
+    await copies.retry(prioritizing: id)
+    #expect(await backend.alerts == ["1-false", "2-false", "3-false", "4-true"])
+    #expect(await backend.writes == 4)
+    #expect(await backend.next == 1)
+    await copies.disable()
+}

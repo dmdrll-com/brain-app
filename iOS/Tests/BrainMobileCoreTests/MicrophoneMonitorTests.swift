@@ -67,10 +67,10 @@ import Foundation
         let opened = voiced.withUnsafeBufferPointer { gate.process($0) }
         #expect(opened.pcm.count == 16800)
         #expect(opened.pcm.suffix(800).elementsEqual(voiced))
-        for n in 1...30 {
+        for n in 1...18 {
             let tail = quiet.withUnsafeBufferPointer { gate.process($0) }
             #expect(tail.pcm.count == 800)
-            #expect(tail.close == (n == 30))
+            #expect(tail.close == (n == 18))
         }
     }
 }
@@ -144,4 +144,11 @@ func allDayRussian() throws {
         #expect(CaptureLaunch.action(requested: running, running: running, starting: false) == .ignore)
         #expect(CaptureLaunch.action(requested: nil, running: running, starting: true) == .ignore)
     }
+}
+
+@Test func actionButtonOnWatchUsesRecorderAcrossStartStopAndFinalization() {
+    #expect(CaptureLaunch.watchPress(active: false, finishing: false) == .start)
+    #expect(CaptureLaunch.watchPress(active: true, finishing: false) == .stop)
+    #expect(CaptureLaunch.watchPress(active: false, finishing: true) == .ignore)
+    #expect(CaptureLaunch.watchPress(active: false, finishing: false) == .start)
 }

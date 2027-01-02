@@ -116,21 +116,27 @@ public struct DriveWatchUpdate: Sendable {
 enum DriveWatchJournal {
     static let header = Data("Brain Watch\n".utf8)
 
-    static func deliver(_ file: URL, to destination: URL, singleFile: Bool) throws -> DriveWatchUpdate {
+    static func deliver(_ file: URL, to destination: URL, singleFile: Bool, privateSpool: Bool = false) throws -> DriveWatchUpdate {
         let part = try JSONDecoder().decode(DriveWatchPhrase.self, from: Data(contentsOf: file))
         guard part.pendingName == file.lastPathComponent else { throw CocoaError(.fileReadCorruptFile) }
         let output = singleFile ? destination : destination.appending(path: part.filename)
         let name = singleFile ? "journal" : part.id.uuidString
         let receipt = file.deletingLastPathComponent().appending(path: name + ".receipt")
         var state = try DriveWatchReceipt.load(receipt)
-        var error: NSError?
-        var result: Result<Void, Error>?
-        NSFileCoordinator().coordinate(writingItemAt: output, options: .forMerging, error: &error) { target in
-            result = Result { try state.append(part, to: target, receipt: receipt, create: !singleFile) }
+        if privateSpool && !singleFile {
+            // App-private staging has a single actor writer. File-provider
+            // coordination is needed only for a user-selected destination.
+            try state.append(part, to: output, receipt: receipt, create: true)
+        } else {
+            var error: NSError?
+            var result: Result<Void, Error>?
+            NSFileCoordinator().coordinate(writingItemAt: output, options: .forMerging, error: &error) { target in
+                result = Result { try state.append(part, to: target, receipt: receipt, create: !singleFile) }
+            }
+            if let error { throw error }
+            guard let result else { throw CocoaError(.fileWriteUnknown) }
+            try result.get()
         }
-        if let error { throw error }
-        guard let result else { throw CocoaError(.fileWriteUnknown) }
-        try result.get()
         return DriveWatchUpdate(id: part.id, started: part.started, number: part.index + 1, final: part.final)
     }
 }
