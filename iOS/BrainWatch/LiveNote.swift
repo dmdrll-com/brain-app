@@ -233,7 +233,10 @@ private final class LiveInput: @unchecked Sendable {
                 switch state.check(buffers: input.buffers.load(ordering: .relaxed), running: engine.isRunning) {
                 case .wait: break
                 case .show, .renew:
-                    BrainControlStatus.publish(Date().addingTimeInterval(-self.meter.seconds))
+                    // Renew the shared timestamp without replacing the action
+                    // under a user's finger. A microphone restart still belongs
+                    // to this session, so the Stop hint remains available.
+                    BrainControlStatus.publish(Date().addingTimeInterval(-self.meter.seconds), refreshControl: false)
                     CaptureStatus.publish(true)
                 case .recover:
                     self.restarts += 1
@@ -300,6 +303,7 @@ private final class LiveInput: @unchecked Sendable {
             archiveCheckpoint()
             previous = archive.reports()
             try queue.recover()
+            BrainControlStatus.publish(nil)
             CaptureStatus.publish(false)
             ready = true
             bridge.activate()
@@ -587,6 +591,7 @@ private final class LiveInput: @unchecked Sendable {
         active = false
         finishing = true
         heartbeat?.cancel()
+        BrainControlStatus.publish(nil)
         CaptureStatus.publish(false)
         engine?.stop()
         engine?.inputNode.removeTap(onBus: 0)

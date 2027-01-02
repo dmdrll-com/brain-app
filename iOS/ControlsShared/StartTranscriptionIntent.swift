@@ -85,7 +85,7 @@ enum BrainControlStatus {
         return stamp.started
     }
 
-    static func publish(_ started: Date?) {
+    static func publish(_ started: Date?, refreshControl: Bool = true) {
         guard let item = query else { return }
         if let started {
             let stamp = Stamp(started: started, expires: Date().addingTimeInterval(75))
@@ -96,7 +96,16 @@ enum BrainControlStatus {
                 SecItemAdd(item.merging(values) { _, new in new } as CFDictionary, nil)
             }
         } else { SecItemDelete(item as CFDictionary) }
-        #if os(iOS)
+        #if os(watchOS)
+        if #available(watchOS 26, *), refreshControl {
+            // Let watchOS finish the current press before asking for the
+            // next action hint. The recorder's state is already up to date.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(650))
+                ControlCenter.shared.reloadControls(ofKind: kind)
+            }
+        }
+        #else
         ControlCenter.shared.reloadControls(ofKind: kind)
         #endif
     }

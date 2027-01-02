@@ -10,11 +10,20 @@ struct StartTranscriptionControl: ControlWidget {
 
     var body: some ControlWidgetConfiguration {
         #if os(watchOS)
-        // watchOS can redraw the Action Button overlay after a command has
-        // finished. Never label the completed command with the *next* action.
-        StaticControlConfiguration(kind: BrainControlStatus.kind) {
+        // The hint describes the *next* press. The overlay shown during
+        // execution describes the command being performed. Only the app
+        // decides whether to start or stop the current microphone session.
+        StaticControlConfiguration(kind: BrainControlStatus.kind, provider: TimerProvider()) { started in
             ControlWidgetButton(action: RecordVoiceCommandIntent()) {
-                Label("Transcription", systemImage: "mic.circle.fill")
+                Label("Transcription", systemImage: started == nil ? "mic.circle.fill" : "stop.circle.fill")
+                    .controlWidgetActionHint(started == nil ? Text("Start Transcription") : Text("Stop Transcription"))
+            } actionLabel: { performing in
+                if performing {
+                    if started == nil { Text("Starting…") }
+                    else { Text("Stopping…") }
+                } else if let started {
+                    Text(started, style: .timer).monospacedDigit()
+                }
             }
         }
         .displayName("Transcription")

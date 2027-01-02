@@ -52,3 +52,13 @@
 "Sign in with Apple" = "Войти через Apple";
 "Sign in with Google" = "Войти через Google";
 "Use the same account as in ChatGPT." = "Используйте тот же аккаунт, что и в ChatGPT.";
+"Transcription" = "Транскрипция";
+"Start Transcription" = "Начать транскрипцию";
+"Stop Transcription" = "Остановить транскрипцию";
+"Stopping…" = "Остановка…";
+"Transcription on" = "Транскрипция включена";
+"Starting transcription" = "Запуск транскрипции";
+"Finishing transcription" = "Завершение транскрипции";
+"Opening Brain" = "Открываю Brain";
+"Open Brain to transcribe" = "Откройте Brain для транскрипции";
+"Check Brain on your watch" = "Проверьте Brain на часах";
