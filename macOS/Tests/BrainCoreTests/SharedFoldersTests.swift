@@ -3,6 +3,27 @@ import XCTest
 import BrainCore
 
 final class SharedFoldersTests: XCTestCase {
+    func testCloudInboxPreservesExistingFilesAndUnreadableLocations() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertTrue(BrainCloudInbox.canReplaceEmptyFolder(root))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data().write(to: root.appendingPathComponent(".DS_Store"))
+        XCTAssertTrue(BrainCloudInbox.canReplaceEmptyFolder(root))
+        let note = root.appendingPathComponent(".pending.md.icloud")
+        try Data("fixture".utf8).write(to: note)
+        XCTAssertFalse(BrainCloudInbox.canReplaceEmptyFolder(root))
+        XCTAssertFalse(BrainCloudInbox.canReplaceEmptyFolder(note))
+        XCTAssertEqual(try Data(contentsOf: note), Data("fixture".utf8))
+    }
+
+    func testCloudInboxUsesReadablePathsOnlyForCloudFolders() {
+        let root = URL(fileURLWithPath: "/Library/Mobile Documents/com~apple~CloudDocs")
+        XCTAssertEqual(BrainCloudInbox.displayPath(root.appendingPathComponent("Brain")), "iCloud Drive/Brain")
+        let local = URL(fileURLWithPath: "/Users/example/Documents/Brain")
+        XCTAssertEqual(BrainCloudInbox.displayPath(local), local.path)
+    }
+
     func testRecordingDateBeatsCloudModificationDate() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -61,6 +61,14 @@ public struct CaptureMeter: Sendable {
 
 /// A start shortcut can arrive before the iPhone or Watch scene becomes active.
 public struct CaptureLaunch: Sendable {
+    public enum Action: Sendable { case start, stop, ignore }
+
+    /// A shortcut toggles, while Controls request a specific value that may be retried.
+    public static func action(requested: Bool?, running: Bool, starting: Bool) -> Action {
+        guard !starting, requested != running else { return .ignore }
+        return running ? .stop : .start
+    }
+
     private var pending: (time: ContinuousClock.Instant, activating: Bool)?
     public init() {}
 

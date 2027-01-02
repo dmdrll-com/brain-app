@@ -43,7 +43,14 @@ targets:
     info:
       path: BrainPhone/Info.plist
       properties:
+        BrainControlAccessGroup: $(AppIdentifierPrefix)brain.transcription.controlstatus
+        NSSupportsLiveActivities: true
         CFBundleDisplayName: Brain
+        NSUbiquitousContainers:
+          iCloud.org.example.brain.ios:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: Brain
+            NSUbiquitousContainerSupportedFolderLevels: Any
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
@@ -70,7 +77,7 @@ targets:
             CFBundleURLSchemes: [brain]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSMicrophoneUsageDescription: Brain records audio only after Start, until Stop, and transcribes it locally.
+        NSMicrophoneUsageDescription: Brain uses the microphone during transcription. Speech is processed on this device. Only text is saved.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios
@@ -104,6 +111,7 @@ targets:
     info:
       path: BrainControls/Info.plist
       properties:
+        BrainControlAccessGroup: $(AppIdentifierPrefix)brain.transcription.controlstatus
         CFBundleDisplayName: Brain
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -113,6 +121,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.brain.ios.controls
         PRODUCT_NAME: BrainControls
+        CODE_SIGN_ENTITLEMENTS: BrainControls/BrainControls.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) BRAIN_CONTROLS_EXTENSION"

@@ -71,67 +71,34 @@ private struct PhoneRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var sheet: Sheet?
 
-    @ObservedObject private var preview = LivePreview.shared
-
     private var recorderScreen: some View {
-        Color.clear
-            .background { Color.black.ignoresSafeArea() }
-            .overlay {
-                VStack(spacing: 0) {
-                    ZStack {
-                        if recording.isRecording {
-                            BrainRecordingTimer(startedAt: recording.recordingStartedAt)
-                                .padding(.bottom, 16)
-                                .allowsHitTesting(false)
-                        }
-                        Color.clear.frame(height: 0)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    Button {
-                        recording.toggle()
-                    } label: {
-                        BrainRecordingMark(isRecording: recording.isRecording)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(recording.isRecording || recording.isStarting ? Text("Stop") : Text("Start"))
-                    .accessibilityIdentifier("brain.recording.toggle")
-                    .accessibilityHint(recording.status)
-                    .accessibilityValue(recording.isRecording ? "recording" : (recording.isStarting ? "requestingPermission" : "ready"))
-                    .fixedSize()
-                    ZStack {
-                        if recording.isRecording && !preview.text.isEmpty {
-                            Text(String(preview.text.suffix(100)))
-                                .font(.body).foregroundStyle(.white).multilineTextAlignment(.center)
-                                .lineLimit(3).truncationMode(.head).padding(.horizontal, 20)
-                                .padding(.top, 16)
-                                .accessibilityIdentifier("brain.live.transcript")
-                                .allowsHitTesting(false)
-                        }
-                        Color.clear.frame(height: 0)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
+        BrainRecorderSurface(recording: recording.isRecording, elapsed: {
+            recording.recordingStartedAt?.duration(to: .now).components.seconds ?? 0
+        }) {
+            Menu {
+                Button("Notes") { sheet = .inbox }
+                    .accessibilityIdentifier("brain.notes")
+                Button("Settings") { sheet = .settings }
+                    .accessibilityIdentifier("brain.settings")
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 20)).frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .overlay(alignment: .bottom) {
-                BrainRecordingFooter { sheet = .settings }
+            .tint(.white)
+            .accessibilityLabel("Brain menu")
+            .accessibilityIdentifier("brain.menu")
+        } control: {
+            Button { recording.toggle() } label: {
+                BrainRecordingMark(isRecording: recording.isRecording)
             }
-            .overlay(alignment: .topTrailing) {
-                Button { sheet = .inbox } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "tray")
-                        if !inbox.items.isEmpty { Text(inbox.items.count.formatted()).monospacedDigit() }
-                    }
-                    .frame(minWidth: 44, minHeight: 44)
-                }
-                .foregroundStyle(.white)
-                .accessibilityLabel("Inbox")
-                .accessibilityValue(inbox.items.count.formatted())
-                .padding(.trailing, 16)
-                .disabled(recording.isRecording || recording.isStarting)
-            }
-            .preferredColorScheme(.dark)
+            .buttonStyle(.plain)
+            .accessibilityLabel(recording.isRecording || recording.isStarting ? Text("Stop") : Text("Start"))
+            .accessibilityIdentifier("brain.recording.toggle")
+            .accessibilityHint(recording.status)
+            .accessibilityValue(recording.isRecording ? "recording" : (recording.isStarting ? "requestingPermission" : "ready"))
+            .fixedSize()
+        }
+        .preferredColorScheme(.dark)
     }
 
     private var inboxScreen: some View {
@@ -167,6 +134,9 @@ private struct PhoneRootView: View {
                 }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
+                    if !recording.isStarting && !recording.isRecording {
+                        await RecordingDestinations.prepareDefault()
+                    }
                     await inbox.refresh()
                 }
                 .onChange(of: recording.recordings.filter(\.exported).map(\.id)) { _, _ in
@@ -199,33 +169,41 @@ private struct RecordingSettingsView: View {
     @State private var folderChoice = FolderChoice.inbox
     @State private var folderIssue: String?
     @State private var refreshID = UUID()
+
+    private func useCloud() {
+        connecting = true
+        Task {
+            defer { connecting = false }
+            guard let cloud = await BrainCloudInbox.resolve() else {
+                folderChoice = .inbox
+                chooseFolder = true
+                return
+            }
+            guard !recording.isRecording, !recording.isStarting, !recording.hasPendingProcessing else { return }
+            do {
+                try RecordingDestinations.setMarkdownFolder(cloud.folder)
+                inbox.invalidateInbox()
+                refreshID = UUID()
+                await inbox.refresh()
+                recording.resumePending()
+            } catch { folderIssue = error.localizedDescription }
+        }
+    }
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form {
-                Section("Inbox") {
-                    Text(RecordingDestinations.inboxFolderPath)
-                        .font(.caption)
+                Section("iCloud") {
+                    LabeledContent("Inbox", value: RecordingDestinations.inboxFolderPath)
                         .textSelection(.enabled)
-                    Button("Choose Shared Settings Folder…") {
-                        folderChoice = .shared
-                        chooseFolder = true
-                    }
+                    Menu {
+                        Button("Choose Folder…") { folderChoice = .inbox; chooseFolder = true }
+                        Button("iCloud Drive/Brain") { useCloud() }
+                        Button("Choose Shared Settings Folder…") { folderChoice = .shared; chooseFolder = true }
+                    } label: { Text("Change Folder…") }
+                    .accessibilityIdentifier("brain.obsidian.vault")
                     .disabled(connecting || recording.isRecording || recording.isStarting || recording.hasPendingProcessing)
                     if connecting { ProgressView() }
-                    if let shared = try? SharedFolders.restore() {
-                        Text(shared.file.path(percentEncoded: false)).font(.caption).textSelection(.enabled)
-                    }
-                    Text("Choose the same Brain folder in iCloud Drive on iPhone and Mac. Brain saves each transcript in Inbox. Previous files stay in place.")
-                        .font(.footnote)
-                    Button(SharedFolders.configured() ? "Switch to Local Folder Settings…" : "Choose Inbox Folder…") {
-                        folderChoice = .inbox
-                        chooseFolder = true
-                    }
-                        .disabled(connecting || recording.isRecording || recording.isStarting || recording.hasPendingProcessing)
-                        .accessibilityIdentifier("brain.obsidian.vault")
-                    Text("Choose any folder in Files. Brain saves Markdown there. New dictations save text only.")
-                        .font(.footnote)
                 }.id(refreshID)
                 DriveExportSection()
                 TranscriptionModelSection(busy: recording.isRecording || recording.isStarting || recording.hasPendingProcessing)

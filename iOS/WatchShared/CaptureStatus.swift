@@ -28,6 +28,7 @@ enum CaptureStatus {
                 SecItemAdd(item.merging(values) { _, new in new } as CFDictionary, nil)
             }
         } else {
+            BrainControlStatus.publish(nil)
             SecItemDelete(item as CFDictionary)
         }
         WidgetCenter.shared.reloadTimelines(ofKind: kind)

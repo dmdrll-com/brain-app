@@ -59,5 +59,17 @@
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Brain captures system audio for recordings and reads FaceTime call controls locally to detect joined calls when you enable FaceTime. Detection frames and text stay in memory. System audio may include other apps.</string>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.org.example.brain.ios</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Brain</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

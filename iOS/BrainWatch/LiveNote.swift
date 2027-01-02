@@ -199,7 +199,9 @@ private final class LiveInput: @unchecked Sendable {
                 }
                 switch state.check(buffers: input.buffers.load(ordering: .relaxed), running: engine.isRunning) {
                 case .wait: break
-                case .show, .renew: CaptureStatus.publish(true)
+                case .show, .renew:
+                    BrainControlStatus.publish(Date().addingTimeInterval(-self.meter.seconds))
+                    CaptureStatus.publish(true)
                 case .recover:
                     self.restarts += 1
                     CaptureStatus.publish(false)
@@ -495,6 +497,7 @@ struct LiveNoteView: View {
     @State private var inbox = false
 
     @State private var languages = false
+    @State private var menu = false
     var body: some View {
         ZStack {
             Color.black
@@ -518,9 +521,9 @@ struct LiveNoteView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { inbox = true } label: { Image(systemName: "tray") }
-                    .accessibilityLabel("Inbox")
-                    .disabled(note.active || note.finishing)
+                Button { menu = true } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("Brain menu")
+                .accessibilityIdentifier("brain.menu")
             }
         }
         .overlay(alignment: .bottom) {
@@ -530,14 +533,10 @@ struct LiveNoteView: View {
                     .padding(.horizontal, 38).allowsHitTesting(false)
             }
         }
-        .overlay(alignment: .bottomLeading) {
-            Button { languages = true } label: {
-                Image(systemName: "gearshape").frame(width: 40, height: 36)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
-            .accessibilityIdentifier("brain.settings")
-            .disabled(note.active || note.finishing)
+        .confirmationDialog("Brain", isPresented: $menu) {
+            Button("Notes") { inbox = true }.accessibilityIdentifier("brain.notes")
+            Button("Settings") { languages = true }.accessibilityIdentifier("brain.settings")
+            Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: $languages) {
             NavigationStack {
@@ -550,6 +549,7 @@ struct LiveNoteView: View {
                         Text("English").tag("en")
                         Text("Українська").tag("uk")
                     }.pickerStyle(.navigationLink)
+                    .disabled(note.active || note.finishing)
                     Text("TinyASR on Watch. Only text is saved.").font(.caption)
                     if !note.report.isEmpty {
                         Section("Last session") { Text(note.report).font(.caption2) }

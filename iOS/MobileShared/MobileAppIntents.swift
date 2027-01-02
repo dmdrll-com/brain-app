@@ -1,26 +1,34 @@
 import AppIntents
+import BrainMobileCore
 
-// Keep the original identifier so existing Shortcuts and button assignments survive updates.
+// Retain the original identifier for Action Button assignments and saved shortcuts.
 struct RecordVoiceCommandIntent: AudioRecordingIntent {
-    static let title: LocalizedStringResource = "Start Transcription"
-    static let description = IntentDescription(
-        "Start transcribing on this device. Running again leaves the current transcription active."
-    )
-    static let openAppWhenRun = true
+    static let title: LocalizedStringResource = "Toggle Transcription"
+    static let description = IntentDescription("Start or stop transcription on this device.")
+    // Pre-26 systems have no dynamic foreground continuation for microphone consent.
+    static var openAppWhenRun: Bool { true }
+    @available(iOS 26, watchOS 26, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @available(iOS 27, watchOS 27, *)
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        BrainTranscriptionAction.start()
+        try await BrainTranscriptionAction.run(requested: nil, intent: self)
         return .result()
     }
 }
+
+#if os(iOS)
+extension RecordVoiceCommandIntent: LiveActivityIntent {}
+#endif
 
 struct BrainAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: RecordVoiceCommandIntent(),
-            phrases: ["Start transcription in \(.applicationName)", "Record in \(.applicationName)"],
-            shortTitle: "Start Transcription",
+            phrases: ["Toggle transcription in \(.applicationName)"],
+            shortTitle: "Toggle Transcription",
             systemImageName: "mic.circle.fill"
         )
     }
@@ -28,11 +36,31 @@ struct BrainAppShortcuts: AppShortcutsProvider {
 
 @MainActor
 enum BrainTranscriptionAction {
-    static func start() {
+    // SetValueIntent sends an explicit target. Retrying the same target must
+    // never toggle a live session or restart a session that just ended.
+    static func run<I: AppIntent>(requested: Bool?, intent: I) async throws {
         #if os(iOS)
-        MobileRecordingController.shared.handleCaptureLaunch()
+        let recorder = MobileRecordingController.shared
+        let action = CaptureLaunch.action(requested: requested, running: recorder.isRecording,
+                                          starting: recorder.isStarting)
         #else
-        LiveNote.shared.handleCaptureLaunch()
+        let recorder = LiveNote.shared
+        let action = CaptureLaunch.action(requested: requested, running: recorder.active, starting: false)
         #endif
+        switch action {
+        case .ignore: return
+        case .stop:
+            recorder.stop()
+            return
+        case .start: break
+        }
+        if #available(iOS 26, watchOS 26, *), intent.systemContext.currentMode != .foreground {
+            #if os(iOS)
+            if recorder.startFromControlIfPermitted() { return }
+            #endif
+            try await intent.continueInForeground(alwaysConfirm: false)
+        }
+        try Task.checkCancellation()
+        recorder.handleCaptureLaunch()
     }
 }

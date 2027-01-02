@@ -345,62 +345,37 @@ public actor DriveTranscriptCopies {
 public struct DriveExportSection: View {
     @AppStorage(DriveTranscriptCopies.pathKey) private var path = ""
     @AppStorage(DriveTranscriptCopies.statusKey) private var status = ""
-    #if os(macOS)
-    @State private var showTrigger = false
-    #endif
+    @State private var confirm = false
     @State private var picking = false
     @State private var journal = false
-    @State private var confirm = false
     @State private var issue = false
     public init() {}
+
     public var body: some View {
         Section("Google Drive") {
+            if path.isEmpty || status.hasPrefix("Reconnect Google Drive") {
+                DriveLoginButton(reconnecting: !path.isEmpty)
+            }
             if path.isEmpty {
-                DriveLoginButton(reconnecting: false)
-                Text("Save transcripts in your private Brain folder. Only text is uploaded.").font(.caption)
-                DisclosureGroup("Other export options") {
-                    Button("Choose Google Drive Folder…") { journal = false; picking = true }
-                    #if os(iOS)
-                    Button("Choose Watch Journal…") { journal = true; picking = true }
-                    Text("A journal appends Watch phrases to one text file and skips iPhone notes.").font(.caption)
-                    #endif
-                    Text("Folder and journal exports cannot trigger alerts.").font(.caption)
+                LabeledContent("Inbox") {
+                    Menu("Google Drive/Brain") {
+                        Text("Connect to save text and enable verified updates.")
+                        Button("Choose Google Drive Folder…") { journal = false; picking = true }
+                        #if os(iOS)
+                        Button("Choose Watch Journal…") { journal = true; picking = true }
+                        #endif
+                        Text("Manual exports do not trigger alerts.")
+                    }
+                    .accessibilityIdentifier("brain.drive.location")
                 }
             } else {
-                if DriveTranscriptCopies.verifiedMode {
-                    if status.hasPrefix("Reconnect Google Drive") {
-                        DriveLoginButton(reconnecting: true)
-                    } else {
-                        Label("Google Drive connected", systemImage: "checkmark.circle")
-                    }
-                } else {
-                    Text("Folder export only. Stop saving copies to switch to verified Drive uploads.").font(.caption)
-                }
-                Text(status).font(.caption).foregroundStyle(.secondary)
-                DisclosureGroup("Drive options") {
-                    Text(path).font(.caption).textSelection(.enabled)
-                    Button("Retry Pending Copies") { Task { await DriveTranscriptCopies.shared.retry() } }
-                    Button("Stop Saving Copies", role: .destructive) { confirm = true }
-                }
+                LabeledContent("Inbox", value: DriveTranscriptCopies.verifiedMode ? "Google Drive/Brain" : path)
+                    .textSelection(.enabled)
+                if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
+                Button("Disconnect", role: .destructive) { confirm = true }
+                    .accessibilityIdentifier("brain.drive.disconnect")
             }
         }
-        Section {
-            #if os(iOS)
-            NavigationLink("Brain MCP") { BrainTriggerView() }
-            #else
-            Button("Brain MCP") { showTrigger = true }
-            #endif
-        }
-        #if os(macOS)
-        .sheet(isPresented:$showTrigger) {
-            NavigationStack {
-                BrainTriggerView().toolbar {
-                    ToolbarItem(placement:.confirmationAction) { Button("Done") { showTrigger = false } }
-                }
-            }
-            .frame(minWidth:480,minHeight:540)
-        }
-        #endif
         .fileImporter(isPresented: $picking, allowedContentTypes: journal ? [.plainText] : [.folder]) { result in
             Task {
                 do {
@@ -417,9 +392,13 @@ public struct DriveExportSection: View {
         .alert("Cannot access destination", isPresented: $issue) {
             Button("OK") {}
         } message: { Text(journal ? "Choose the Brain Watch template or an empty, writable .txt file in Google Drive." : "Choose a writable folder in Google Drive.") }
-        .confirmationDialog("Stop saving copies and discard pending exports? Inbox notes and files already saved to Drive will stay in place.", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Stop Saving Copies", role: .destructive) { Task { await DriveTranscriptCopies.shared.disable() } }
+        .confirmationDialog("Disconnect Google Drive?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) { Task { await DriveTranscriptCopies.shared.disable() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Pending exports will be discarded and MCP alerts will stop on this device. Inbox notes and files already in Drive will stay in place.")
         }
+        BrainTriggerView()
     }
 }
 

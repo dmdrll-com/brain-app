@@ -164,7 +164,7 @@ struct DriveLoginButton: View {
     @State private var signInFailed = false
 
     var body: some View {
-        Button(reconnecting ? "Reconnect Google Drive…" : "Connect Google Drive…") {
+        Button(reconnecting ? "Reconnect" : "Connect") {
             signingIn = true
             Task { @MainActor in
                 defer { signingIn = false }
@@ -174,6 +174,7 @@ struct DriveLoginButton: View {
                 } catch { signInFailed = true }
             }
         }
+        .accessibilityIdentifier("brain.drive.connect")
         .disabled(signingIn)
         .alert("Google Drive is not connected",isPresented:$signInFailed) {
             Button("OK") {}

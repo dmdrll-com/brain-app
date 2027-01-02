@@ -41,3 +41,26 @@ import Testing
     #expect(try FileManager.default.contentsOfDirectory(atPath: filed.path).isEmpty)
     #expect(defaults.object(forKey: "BrainInboxSeenItems") == nil)
 }
+
+@Test @MainActor func cloudDefaultHonorsExistingFolderAndSetup() throws {
+    let suite = "FolderPolicy.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: folder)
+    }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let inbox = TranscriptsFolderController(defaults: defaults, defaultFolderURL: folder)
+    #expect(inbox.canAdoptCloudDefault)
+    let file = folder.appendingPathComponent("Note.md")
+    try Data("fixture".utf8).write(to: file)
+    #expect(!inbox.canAdoptCloudDefault)
+    try FileManager.default.removeItem(at: file)
+    defaults.set(true, forKey: "BrainNotesSetupCompleted")
+    #expect(!inbox.canAdoptCloudDefault)
+    defaults.removeObject(forKey: "BrainNotesSetupCompleted")
+    defaults.set(Data(), forKey: "BrainTranscriptsFolderBookmark")
+    #expect(!inbox.canAdoptCloudDefault)
+    #expect(!inbox.automaticChromeConnectionAllowed)
+}

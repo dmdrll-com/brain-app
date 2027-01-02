@@ -106,6 +106,21 @@ struct BrainApp: App {
             if notesFolder.isSetupComplete { Task { await inbox.refresh() } }
         }
         if notesFolder.isSetupComplete { inbox.startMonitoring() }
+        else if isolatedRoot == nil && notesFolder.canAdoptCloudDefault {
+            Task { @MainActor in
+                guard let cloud = await BrainCloudInbox.resolve(), notesFolder.canAdoptCloudDefault,
+                      !workflow.hasPendingWork, !inbox.isMoving else { return }
+                do {
+                    try workflow.validateVaultFolder(cloud.folder)
+                    try notesFolder.selectCloud(cloud)
+                    try notesFolder.completeSetup(userSelected: false)
+                } catch { return }
+                inbox.configureInbox(notesFolder.folderURL)
+                workflow.configureTranscriptsFolder(notesFolder.folderURL)
+                inbox.startMonitoring()
+                await inbox.refresh()
+            }
+        }
         appDelegate.showControls = {
             if notesFolder.isSetupComplete {
                 Task { await inbox.refresh() }
@@ -279,7 +294,7 @@ private final class BrainApplicationDelegate: NSObject, NSApplicationDelegate {
 
 // SwiftUI's borderless Menu still draws the AppKit focus ring in a popover.
 // Keep native keyboard navigation and VoiceOver without changing other controls.
-private struct BrainActionsMenu: NSViewRepresentable {
+struct BrainActionsMenu: NSViewRepresentable {
     let settings: () -> Void
     let inbox: () -> Void
 
@@ -294,11 +309,11 @@ private struct BrainActionsMenu: NSViewRepresentable {
             imagePosition = .imageOnly
             addItem(withTitle: "")
             item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
+                .withSymbolConfiguration(.init(pointSize: 20, weight: .regular))
             setAccessibilityLabel("Brain menu")
             setAccessibilityIdentifier("brain.menu")
-            addAction("Settings…", #selector(openSettings))
-            addAction("Open Inbox in Finder", #selector(openInbox))
+            addAction("Notes", #selector(openInbox))
+            addAction("Settings…", #selector(showBrainOptions))
             menu?.addItem(.separator())
             addAction("Quit Brain", #selector(quitBrain))
         }
@@ -306,10 +321,17 @@ private struct BrainActionsMenu: NSViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         private func addAction(_ title: String, _ action: Selector) {
-            menu?.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            // AppKit can synthesize an icon for standard actions such as Settings.
+            #if compiler(>=6.4)
+            if #available(macOS 27, *) { item.preferredImageVisibility = .hidden }
+            #endif
+            menu?.addItem(item)
+            item.image = nil
         }
 
-        @objc private func openSettings() { actions?.settings() }
+        @objc private func showBrainOptions() { actions?.settings() }
         @objc private func openInbox() { actions?.inbox() }
         @objc private func quitBrain() { NSApp.terminate(nil) }
     }
@@ -320,7 +342,8 @@ private struct BrainActionsMenu: NSViewRepresentable {
 
 struct BrainMenuView: View {
     @StateObject private var display = RecordingDisplaySize()
-    @ObservedObject private var preview = LivePreview.shared
+    @StateObject private var notesWindow = AppWindowPresenter()
+    @StateObject private var reviewWindow = AppWindowPresenter()
     @FocusState private var recordingButtonFocused: Bool
     @ObservedObject var meeting: MeetingWorkflowController
     @ObservedObject var launchAtLogin: LaunchAtLoginController
@@ -333,45 +356,18 @@ struct BrainMenuView: View {
     private var canvas: CGFloat { min(display.canvas, 216) }
 
     var body: some View {
-        RecordingControls {
-            if meeting.canStop {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    let elapsed = timerText(meeting.recordingElapsed() ?? 0)
-                    Text(elapsed)
-                        .font(.title2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(meeting.phase == .paused ? "Recording paused" : "Recorded time")
-                        .accessibilityValue(elapsed)
-                }
-                .fixedSize()
-                .allowsHitTesting(false)
+        BrainRecorderSurface(recording: meeting.canStop, paused: meeting.phase == .paused,
+                             elapsed: { Int64(meeting.recordingElapsed() ?? 0) }) {
+            BrainActionsMenu(settings: showSettings) {
+                guard notesFolder.isSetupComplete else { showSettings(); return }
+                closePanel()
+                presentNotes(inbox, meeting, notesWindow, reviewWindow)
             }
         } control: {
             recordingButton
-        } captions: {
-            if preview.active {
-                LiveCaptions(preview: preview)
-                    .padding(.horizontal, 12)
-            }
         }
-        .overlay(alignment: .top) { header }
-        .background(Color(white: 0.052).ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
+        .frame(width: RecordingPanel.size.width, height: RecordingPanel.size.height)
         .background(RecordingScreenObserver { display.update(screen: $0) }.frame(width: 0, height: 0))
-    }
-
-    private var header: some View {
-        HStack {
-            Text("Brain").font(.system(size: 28, weight: .semibold))
-            Spacer()
-            BrainActionsMenu(settings: showSettings) {
-                if notesFolder.revealInbox() { closePanel() }
-                else { showSettings() }
-            }
-            .frame(width: 32, height: 32)
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 36)
     }
 
     private var recordingButton: some View {
@@ -411,14 +407,6 @@ struct BrainMenuView: View {
         settingsWindow.show(title: "Brain Settings", defaultSize: NSSize(width: 520, height: notesFolder.isSetupComplete ? 520 : 640)) {
             BrainSettingsView(launchAtLogin: launchAtLogin, notesFolder: notesFolder, meeting: meeting, localConnection: localConnection, inbox: inbox)
         }
-    }
-
-    private func timerText(_ elapsed: TimeInterval) -> String {
-        let seconds = Int(elapsed)
-        if seconds >= 3_600 {
-            return String(format: "%ld:%02ld:%02ld", seconds / 3_600, seconds / 60 % 60, seconds % 60)
-        }
-        return String(format: "%02ld:%02ld", seconds / 60, seconds % 60)
     }
 
     private var buttonTitle: String {
@@ -668,6 +656,30 @@ private extension TranscriptsFolderController {
     }
 }
 
+@MainActor
+private func presentNotes(_ inbox: InboxController, _ workflow: MeetingWorkflowController,
+                          _ inboxPresenter: AppWindowPresenter, _ reviewPresenter: AppWindowPresenter) {
+    workflow.refreshUnprocessedRecordings()
+    Task { await inbox.reloadShared(); await inbox.refresh() }
+    inboxPresenter.show(title: "Notes", defaultSize: NSSize(width: 900, height: 620), undoManager: inbox.deletionUndoManager) {
+        InboxView(inbox: inbox, recordings: workflow, hasRecording: { id in workflow.meetDrafts.contains { $0.id.rawValue == id } },
+            canDeleteRecording: { !workflow.isProcessing(MeetingID(rawValue: $0)) },
+            recordingReportSource: { workflow.transcriptionProblemReportSource(for: MeetingID(rawValue: $0)) },
+            retryRecording: { id, language in
+                guard !workflow.canStop, workflow.phase != .starting else { return }
+                workflow.openMeetDraft(MeetingID(rawValue: id))
+                guard workflow.canRetranscribe else { return }
+                Task { await workflow.retranscribe(language: language) }
+            }) { id in
+            workflow.openMeetDraft(MeetingID(rawValue: id))
+            reviewPresenter.show(title: "Transcript", defaultSize: NSSize(width: 760, height: 680)) {
+                MeetingReviewView(meeting: workflow, close: { reviewPresenter.close() })
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
 private struct BrainSettingsView: View {
     @StateObject private var inboxPresenter = AppWindowPresenter()
     @StateObject private var reviewPresenter = AppWindowPresenter()
@@ -703,45 +715,28 @@ private struct BrainSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Inbox folder") {
-                if !notesFolder.isSetupComplete {
-                    Text("Choose where to save your notes").font(.headline)
-                    Text("Select Documents, iCloud Drive or another folder you can open in Finder. Recording starts after you choose a folder.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Choose Inbox Folder…") { chooseTranscriptsFolder() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(meeting.hasPendingWork || inbox.isMoving)
-                } else {
-                    Text(notesFolder.folderURL.path(percentEncoded: false))
-                        .font(.caption).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    HStack {
-                        Button("Reveal in Finder") {
-                            _ = notesFolder.revealInbox()
+            Section("iCloud") {
+                LabeledContent("Inbox", value: notesFolder.isSetupComplete
+                    ? BrainCloudInbox.displayPath(notesFolder.folderURL) : "Choose a folder")
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Menu("Change Folder…") {
+                        Button("Choose Folder…") { chooseTranscriptsFolder() }
+                        Button("iCloud Drive/Brain") { useCloud() }
+                        Button("Choose Shared Settings Folder…") { chooseShared() }
+                        if notesFolder.isSetupComplete && !notesFolder.previousFolderURLs.isEmpty {
+                            Button("Copy Previous Notes…") { copyPreviousNotes() }
                         }
-                        .disabled(!notesFolder.canRevealFolder)
-                        Spacer()
-                        Button("Change Folder…") { chooseTranscriptsFolder() }
-                            .disabled(meeting.hasPendingWork || inbox.isMoving)
-                    }
-                }
-                Button("Choose Shared Settings Folder…") { chooseShared() }
+                    }.fixedSize()
                     .disabled(connecting || meeting.hasPendingWork || inbox.isMoving)
-                if connecting { ProgressView() }
-                if let grant = notesFolder.shared {
-                    Text(grant.file.path(percentEncoded: false)).font(.caption).textSelection(.enabled)
+                    if connecting { ProgressView().controlSize(.small) }
+                    Spacer()
+                    if notesFolder.canRevealFolder {
+                        Button("Reveal in Finder") { _ = notesFolder.revealInbox() }
+                    }
                 }
                 if let sharingError { Text(sharingError).foregroundStyle(.red) }
-                Text("Choose the same Brain folder in iCloud Drive on Mac and iPhone. Brain saves each transcript in Inbox. Previous files stay in place. Change Folder switches back to local settings.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if !notesFolder.previousFolderURLs.isEmpty {
-                    Text("Previous notes and recordings are still on this Mac. Copying previous notes keeps the originals and skips existing filenames.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if notesFolder.isSetupComplete {
-                        Button("Copy Previous Notes…") { copyPreviousNotes() }
-                            .disabled(meeting.hasPendingWork || inbox.isMoving)
-                    }
-                }
-                if let status = notesFolder.previousNotesStatus { Text(status).font(.caption).foregroundStyle(.secondary) }
+                if let status = notesFolder.previousNotesStatus { Text(status).font(.caption) }
                 if let error = notesFolder.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
             }
             if meeting.driveCopies != nil { DriveExportSection() }
@@ -807,36 +802,17 @@ private struct BrainSettingsView: View {
                 if let error = meeting.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
                 if let error = launchAtLogin.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
                 if !meeting.unprocessedRecordings.isEmpty {
-                    Button("Saved Recordings…", action: showSavedRecordings)
+                    Button("Saved Recordings…") { presentNotes(inbox, meeting, inboxPresenter, reviewPresenter) }
                 }
                 BrainVersionLink()
             }
         }
         .formStyle(.grouped).padding(8)
+        .preferredColorScheme(.dark)
         .task {
             launchAtLogin.refresh()
             meeting.refreshUnprocessedRecordings()
             await meeting.checkMeetConnection()
-        }
-    }
-
-    private func showSavedRecordings() {
-        let workflow = meeting
-        inboxPresenter.show(title: "Saved Recordings", defaultSize: NSSize(width: 900, height: 620), undoManager: inbox.deletionUndoManager) {
-            InboxView(inbox: inbox, recordings: workflow, hasRecording: { id in workflow.meetDrafts.contains { $0.id.rawValue == id } },
-                canDeleteRecording: { !workflow.isProcessing(MeetingID(rawValue: $0)) },
-                recordingReportSource: { workflow.transcriptionProblemReportSource(for: MeetingID(rawValue: $0)) },
-                retryRecording: { id, language in
-                    guard !workflow.canStop, workflow.phase != .starting else { return }
-                    workflow.openMeetDraft(MeetingID(rawValue: id))
-                    guard workflow.canRetranscribe else { return }
-                    Task { await workflow.retranscribe(language: language) }
-                }) { id in
-                workflow.openMeetDraft(MeetingID(rawValue: id))
-                reviewPresenter.show(title: "Transcript", defaultSize: NSSize(width: 760, height: 680)) {
-                    MeetingReviewView(meeting: workflow, close: { reviewPresenter.close() })
-                }
-            }
         }
     }
 
@@ -849,6 +825,21 @@ private struct BrainSettingsView: View {
             meeting.configureTranscriptsFolder(notesFolder.folderURL)
             inbox.startMonitoring()
         } catch { }
+    }
+
+    private func useCloud() {
+        connecting = true
+        Task {
+            let target = await BrainCloudInbox.resolve()
+            connecting = false
+            guard !meeting.hasPendingWork, !inbox.isMoving else { return }
+            guard let target else { chooseTranscriptsFolder(); return }
+            do {
+                try meeting.validateVaultFolder(target.folder)
+                try notesFolder.selectCloud(target)
+                finishSetup()
+            } catch { sharingError = error.localizedDescription }
+        }
     }
 
     private func chooseShared() {

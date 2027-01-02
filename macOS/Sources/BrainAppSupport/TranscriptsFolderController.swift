@@ -41,6 +41,10 @@ public final class TranscriptsFolderController: ObservableObject {
     public let defaultFolderURL: URL
     public let previousFolderURLs: [URL]
     public private(set) var shared: SharedFolders?
+    // The app's own iCloud Documents container is resolved by FileManager on
+    // each launch. A security-scoped grant is only needed for a picked folder.
+    private static let cloudKey = "BrainUsesCloudDocuments"
+    private var cloudFolder: URL?
     private let access: VaultAccessController
     private let defaults: UserDefaults
 
@@ -62,7 +66,7 @@ public final class TranscriptsFolderController: ObservableObject {
         var migrationError: String?
         // Retain the old vault bookmark for rollback, and migrate only its
         // existing meeting subfolder into the new direct-folder preference.
-        if access.vaultURL == nil, defaults.data(forKey: "BrainVaultBookmark") != nil {
+        if !defaults.bool(forKey: Self.cloudKey), access.vaultURL == nil, defaults.data(forKey: "BrainVaultBookmark") != nil {
             let legacy = VaultAccessController(defaults: defaults)
             if let root = legacy.vaultURL {
                 let meetings = root.appendingPathComponent("02 Projects/Brain/Meetings", isDirectory: true)
@@ -90,6 +94,15 @@ public final class TranscriptsFolderController: ObservableObject {
         }
     }
 
+    public var canAdoptCloudDefault: Bool {
+        if isSetupComplete || SharedFolders.configured(defaults) { return false }
+        if defaults.bool(forKey: Self.cloudKey) { return true }
+        return !defaults.bool(forKey: "BrainNotesSetupCompleted") &&
+            defaults.data(forKey: "BrainTranscriptsFolderBookmark") == nil &&
+            defaults.data(forKey: "BrainVaultBookmark") == nil &&
+            previousFolderURLs.allSatisfy(BrainCloudInbox.canReplaceEmptyFolder)
+    }
+
     public var configuredFolderURL: URL? { isSetupComplete ? folderURL : nil }
 
     public var canRevealFolder: Bool {
@@ -98,12 +111,27 @@ public final class TranscriptsFolderController: ObservableObject {
         return FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &directory) && directory.boolValue
     }
 
+    public func selectCloud(_ container: BrainCloudInbox) throws {
+        let url = container.folder
+        guard TranscriptsFolderLocationPolicy.isAvailable(url) else { throw TranscriptsFolderError.unavailable }
+        access.forget()
+        SharedFolders.forget(defaults)
+        shared = nil
+        cloudFolder = url
+        folderURL = url
+        defaults.set(true, forKey: Self.cloudKey)
+        isSetupComplete = false
+        errorMessage = nil
+    }
+
     public func select(_ url: URL) throws {
         do {
             guard TranscriptsFolderLocationPolicy.allows(url) else { throw TranscriptsFolderError.privateContainer }
             let values = try url.resourceValues(forKeys: [.isDirectoryKey])
             guard values.isDirectory == true else { throw TranscriptsFolderError.unavailable }
             try access.select(url)
+            defaults.removeObject(forKey: Self.cloudKey)
+            cloudFolder = nil
             SharedFolders.forget(defaults)
             shared = nil
             folderURL = access.vaultURL ?? defaultFolderURL
@@ -118,15 +146,17 @@ public final class TranscriptsFolderController: ObservableObject {
     public func selectShared(_ grant: SharedFolders, bookmark: Data) throws {
         guard TranscriptsFolderLocationPolicy.isAvailable(grant.inbox) else { throw TranscriptsFolderError.unavailable }
         grant.remember(bookmark, in: defaults)
+        defaults.removeObject(forKey: Self.cloudKey)
+        cloudFolder = nil
         shared = grant
         folderURL = grant.inbox
         isSetupComplete = false
         errorMessage = nil
     }
 
-    public func completeSetup() throws {
+    public func completeSetup(userSelected: Bool = true) throws {
         do {
-            guard let selected = shared?.inbox ?? access.vaultURL, selected.standardizedFileURL == folderURL.standardizedFileURL else {
+            guard let selected = shared?.inbox ?? cloudFolder ?? access.vaultURL, selected.standardizedFileURL == folderURL.standardizedFileURL else {
                 throw TranscriptsFolderError.selectionRequired
             }
             guard TranscriptsFolderLocationPolicy.allows(selected) else { throw TranscriptsFolderError.privateContainer }
@@ -135,7 +165,7 @@ public final class TranscriptsFolderController: ObservableObject {
                 throw TranscriptsFolderError.unavailable
             }
             // Upgrading an old local-folder setup must preserve an explicit Disconnect.
-            if defaults.object(forKey: "BrainChromeAutomaticConnectionAllowed") == nil { allowChromeConnection(true) }
+            if userSelected && defaults.object(forKey: "BrainChromeAutomaticConnectionAllowed") == nil { allowChromeConnection(true) }
             isSetupComplete = true
             defaults.set(true, forKey: "BrainNotesSetupCompleted")
             errorMessage = nil

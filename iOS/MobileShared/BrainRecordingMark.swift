@@ -73,27 +73,6 @@ struct BrainRecordingMark: View {
     }
 }
 
-struct BrainRecordingFooter: View {
-    let showSettings: () -> Void
-
-    var body: some View {
-        Color.clear
-            .frame(height: 44)
-            .overlay(alignment: .leading) {
-                Button(action: showSettings) {
-                    Image(systemName: "gearshape")
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("brain.settings")
-                .padding(.leading, 12)
-            }
-    }
-}
-
 #if os(iOS)
 private struct RecordingScreenProbe: UIViewRepresentable {
     @Binding var diameter: CGFloat
@@ -160,41 +139,3 @@ private struct RecordingScreenProbe: UIViewRepresentable {
     }
 }
 #endif
-
-struct BrainRecordingTimer: View {
-    let startedAt: ContinuousClock.Instant?
-
-    static func formattedElapsed(_ elapsedSeconds: Int64) -> String {
-        let seconds = max(0, elapsedSeconds)
-        let hours = seconds / 3600
-        let minutes = seconds / 60 % 60
-        if hours > 0 {
-            return String(format: "%lld:%02lld:%02lld", hours, minutes, seconds % 60)
-        }
-        return String(format: "%02lld:%02lld", minutes, seconds % 60)
-    }
-
-    var body: some View {
-        Group {
-            if let startedAt {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    let seconds = startedAt.duration(to: .now).components.seconds
-                    label(Self.formattedElapsed(seconds))
-                }
-            } else {
-                label("00:00").hidden()
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func label(_ elapsed: String) -> some View {
-        Text(elapsed)
-            .font(.system(.caption, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .accessibilityLabel(Text("Recording time"))
-            .accessibilityValue(Text(elapsed))
-            .allowsHitTesting(false)
-    }
-}

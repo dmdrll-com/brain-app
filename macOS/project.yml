@@ -41,6 +41,11 @@ targets:
       path: BrainMac/Info.plist
       properties:
         CFBundleDisplayName: Brain
+        NSUbiquitousContainers:
+          iCloud.org.example.brain.ios:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: Brain
+            NSUbiquitousContainerSupportedFolderLevels: Any
         CFBundleName: Brain
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

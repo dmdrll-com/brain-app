@@ -34,7 +34,7 @@ import Testing
     #expect(meter.seconds == before + 1)
 }
 
-@Test func actionButtonWaitsForForegroundAndDoesNotToggle() {
+@Test func actionButtonStartWaitsForForegroundAndDoesNotToggle() {
     var gate = CaptureLaunch()
     #expect(gate.update(request: false, foreground: true, busy: false) == false)
     #expect(gate.update(request: true, foreground: false, busy: false) == false)
@@ -134,4 +134,14 @@ func allDayRussian() throws {
 
     #expect(launch.update(request: true, foreground: false, busy: false, activating: true, now: t + .seconds(27)) == false)
     #expect(launch.update(request: false, foreground: true, busy: false, now: t + .seconds(57)) == false)
+}
+
+@Test func actionButtonTogglesAndIgnoresReplayedControlTargets() {
+    for running in [true, false] {
+        let change: CaptureLaunch.Action = running ? .stop : .start
+        #expect(CaptureLaunch.action(requested: nil, running: running, starting: false) == change)
+        #expect(CaptureLaunch.action(requested: !running, running: running, starting: false) == change)
+        #expect(CaptureLaunch.action(requested: running, running: running, starting: false) == .ignore)
+        #expect(CaptureLaunch.action(requested: nil, running: running, starting: true) == .ignore)
+    }
 }

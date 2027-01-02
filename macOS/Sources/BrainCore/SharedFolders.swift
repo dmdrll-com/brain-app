@@ -178,4 +178,49 @@ public final class SharedFolders: Sendable {
         return settings.folders
     }
 }
+
+/// The system presents the public Documents directory as "Brain" in iCloud Drive.
+/// Resolve the ubiquity container away from the UI thread and never guess a sandbox path.
+public struct BrainCloudInbox: Sendable {
+    public let folder: URL
+    private init(folder: URL) { self.folder = folder }
+
+    public static func resolve() async -> BrainCloudInbox? {
+        await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            guard fm.ubiquityIdentityToken != nil,
+                  let container = fm.url(forUbiquityContainerIdentifier: nil) else { return nil }
+            let folder = container.appendingPathComponent("Documents", isDirectory: true)
+            do {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                guard values.isDirectory == true, values.isSymbolicLink != true else { return nil }
+                return BrainCloudInbox(folder: folder)
+            } catch { return nil }
+        }.value
+    }
+
+    public static func displayPath(_ url: URL) -> String {
+        let components = url.standardizedFileURL.pathComponents
+        if let base = components.lastIndex(of: "Mobile Documents"), base + 1 < components.count {
+            if components[base + 1] == "com~apple~CloudDocs" {
+                return (["iCloud Drive"] + components.dropFirst(base + 2)).joined(separator: "/")
+            }
+            if let bundle = Bundle.main.bundleIdentifier,
+               components[base + 1] == "iCloud~" + bundle.replacingOccurrences(of: ".", with: "~"),
+               components.last == "Documents" { return "iCloud Drive/Brain" }
+        }
+        return url.path(percentEncoded: false)
+    }
+
+    /// Existing and unreadable local notes always take priority on upgrade.
+    public static func canReplaceEmptyFolder(_ folder: URL) -> Bool {
+        do {
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            return files.allSatisfy { $0 == ".DS_Store" }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return true
+        } catch { return false }
+    }
+}
 #endif

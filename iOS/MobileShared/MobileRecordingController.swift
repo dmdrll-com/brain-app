@@ -38,6 +38,9 @@ final class MobileRecordingController: NSObject, ObservableObject {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         archive = RecordingArchive(root: support.appendingPathComponent("Brain/Recordings", isDirectory: true))
         super.init()
+        #if os(iOS)
+        BrainLiveTimer.clearPreviousSession()
+        #endif
         for var record in archive.recordings() {
             if record.recoverAfterTermination() { try? archive.save(record) }
         }
@@ -98,41 +101,7 @@ final class MobileRecordingController: NSObject, ObservableObject {
             #endif
             guard granted else { fail("Allow microphone access in Settings to record."); return }
             do {
-                #if os(iOS)
-                MobileCrashReportCollector.record(.audioSessionConfiguring)
-                #endif
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.record, mode: .default)
-                try session.setActive(true)
-                try LivePreview.shared.start(url: SpeechModel.selected.url(), microphone: true)
-                let sessionRecord = RecordingManifest()
-                current = sessionRecord
-                let destination = try? RecordingDestinations.inboxFolder()
-                let archive = self.archive
-                LivePreview.shared.checkpoint { segments in
-                    var draft = sessionRecord
-                    draft.duration = segments.last?.end ?? 0
-                    draft.transcript = segments.map(\.text).joined(separator: " ")
-                    draft.state = .complete
-                    draft.liveDigest = (try? archive.load(draft.id))?.liveDigest
-                    try archive.save(draft)
-                    guard let destination else { throw CocoaError(.fileWriteNoPermission) }
-                    let access = destination.scope?.startAccessingSecurityScopedResource() ?? false
-                    defer { if access { destination.scope?.stopAccessingSecurityScopedResource() } }
-                    draft.liveDigest = try RecordingExportWriter.checkpoint(draft, toInbox: destination.folder)
-                    draft.exportedToInbox = true
-                    draft.exported = true
-                    try archive.save(draft)
-                }
-                recordingStartedAt = .now
-                isRecording = true; status = "Recording"
-                #if os(iOS)
-                MobileCrashReportCollector.record(.recordingStarted)
-                #endif
-                #if os(watchOS)
-                WKInterfaceDevice.current().play(.start)
-                #endif
-                reload()
+                try startAuthorized()
             } catch {
                 try? AVAudioSession.sharedInstance().setActive(false)
                 fail("Could not start dictation. Check the microphone and speech model.")
@@ -140,10 +109,86 @@ final class MobileRecordingController: NSObject, ObservableObject {
         }
     }
 
+    #if os(iOS)
+    private var controlHeartbeat: Task<Void, Never>?
+
+    /// Attempt a system-initiated background start only after prior permission
+    /// and only while a visible Live Activity is available.
+    func startFromControlIfPermitted() -> Bool {
+        guard !isRecording, !isStarting, !finishing, !liveBusy else { return true }
+        guard AVAudioApplication.shared.recordPermission == .granted,
+              BrainLiveTimer.begin(at: Date()) else { return false }
+        do {
+            try startAuthorized()
+            return true
+        } catch {
+            try? AVAudioSession.sharedInstance().setActive(false)
+            BrainLiveTimer.end()
+            return false
+        }
+    }
+    #endif
+
+    private func startAuthorized() throws {
+        #if os(iOS)
+        MobileCrashReportCollector.record(.audioSessionConfiguring)
+        #endif
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.record, mode: .default)
+        try session.setActive(true)
+        try LivePreview.shared.start(url: SpeechModel.selected.url(), microphone: true)
+        let sessionRecord = RecordingManifest()
+        current = sessionRecord
+        let destination = try? RecordingDestinations.inboxFolder()
+        let archive = self.archive
+        LivePreview.shared.checkpoint { segments in
+            var draft = sessionRecord
+            draft.duration = segments.last?.end ?? 0
+            draft.transcript = segments.map(\.text).joined(separator: " ")
+            draft.state = .complete
+            draft.liveDigest = (try? archive.load(draft.id))?.liveDigest
+            try archive.save(draft)
+            guard let destination else { throw CocoaError(.fileWriteNoPermission) }
+            let access = destination.scope?.startAccessingSecurityScopedResource() ?? false
+            defer { if access { destination.scope?.stopAccessingSecurityScopedResource() } }
+            draft.liveDigest = try RecordingExportWriter.checkpoint(draft, toInbox: destination.folder)
+            draft.exportedToInbox = true
+            draft.exported = true
+            try archive.save(draft)
+        }
+        recordingStartedAt = .now
+        isRecording = true; status = "Recording"
+        #if os(iOS)
+        MobileCrashReportCollector.record(.recordingStarted)
+        #endif
+        #if os(watchOS)
+        WKInterfaceDevice.current().play(.start)
+        #endif
+        reload()
+        #if os(iOS)
+        let began = sessionRecord.startedAt
+        _ = BrainLiveTimer.begin(at: began)
+        BrainControlStatus.publish(began)
+        controlHeartbeat?.cancel()
+        controlHeartbeat = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                guard self?.current?.id == sessionRecord.id else { return }
+                BrainControlStatus.publish(began)
+                await BrainLiveTimer.renew()
+            }
+        }
+        #endif
+    }
+
     func stop(interrupted: Bool = false) {
         startID = nil; isStarting = false
         guard var record = current else { return }
         #if os(iOS)
+        controlHeartbeat?.cancel()
+        controlHeartbeat = nil
+        BrainControlStatus.publish(nil)
+        BrainLiveTimer.end()
         MobileCrashReportCollector.record(.recordingStopped)
         #endif
         record.duration = max(0, Date().timeIntervalSince(record.startedAt))
@@ -379,9 +424,19 @@ enum RecordingDestinations {
             UserDefaults.standard.data(forKey: vaultKey) != nil
     }
 
+    @MainActor static func prepareDefault() async {
+        guard usesDefaultInbox, let local = try? inboxFolder().folder,
+              BrainCloudInbox.canReplaceEmptyFolder(local),
+              let cloud = await BrainCloudInbox.resolve(),
+              usesDefaultInbox, !MobileRecordingController.shared.isRecording,
+              !MobileRecordingController.shared.isStarting,
+              BrainCloudInbox.canReplaceEmptyFolder(local) else { return }
+        try? setMarkdownFolder(cloud.folder)
+    }
+
     static var inboxFolderPath: String {
         if usesDefaultInbox { return "Files → On My iPhone → Brain → Inbox" }
-        return (try? inboxFolder().folder.path(percentEncoded: false)) ?? "Choose Inbox folder again"
+        return (try? BrainCloudInbox.displayPath(inboxFolder().folder)) ?? "Choose Inbox folder again"
     }
 
     static func setMarkdownFolder(_ url: URL) throws {

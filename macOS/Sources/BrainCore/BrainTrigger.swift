@@ -308,48 +308,75 @@ struct BrainTriggerView: View {
     @AppStorage(DriveTranscriptCopies.pathKey) private var drivePath = ""
     private var driveReady: Bool { !drivePath.isEmpty && DriveTranscriptCopies.verifiedMode }
     @State private var consent = false
+    @State private var plans = false
+    @State private var disconnecting = false
     @State private var deleting = false
-    @State private var loggingOut = false
     @State private var choosingProvider = false
+
+    private var state: String {
+        if model.busy { return "Checking…" }
+        if model.linked.isEmpty { return "Disconnected" }
+        if !driveReady { return "Connect Google Drive" }
+        if !model.active { return "Subscription required" }
+        if !model.chatConnected { return "Connect ChatGPT" }
+        return model.connected ? "Alerts on" : "Alerts off"
+    }
+
     var body: some View {
-        Form {
-            Section("Brain MCP account") {
-                if model.linked.isEmpty {
-                    Button("Sign in to Brain MCP") { choosingProvider = true }
-                        .confirmationDialog("Sign in to Brain MCP", isPresented: $choosingProvider) {
-                            Button("Sign in with Apple") { Task { await model.signIn("apple") } }
-                            Button("Sign in with Google") { Task { await model.signIn("google") } }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("Use the same account as in ChatGPT.")
-                        }
-                } else {
-                    Label("Signed in with " + model.linked.map { $0 == "apple" ? "Apple" : "Google" }.joined(separator: ", "),
-                          systemImage: "checkmark.circle")
-                    if model.chatConnected {
-                        Label("ChatGPT connected", systemImage: "checkmark.circle")
-                    } else {
-                        Link("Connect ChatGPT", destination: URL(string:"https://chatgpt.com/plugins")!)
-                        if model.isTestFlightAccount {
-                            Text("Select I use TestFlight in ChatGPT.").font(.footnote)
-                        }
-                    }
-                }
-                if !model.status.isEmpty { Text(model.status).font(.footnote) }
+        Section("Brain MCP") {
+            Button { plans = true } label: {
+                LabeledContent("Subscription", value: model.active ? "Active" : "View plans")
             }
-            .disabled(model.busy)
-            Section("Transcript alerts") {
-                if !driveReady {
-                    Text("Connect Google Drive in Settings to enable alerts.").font(.footnote)
-                } else if !model.linked.isEmpty && model.active {
-                    if model.connected {
-                        Label("Alerts enabled", systemImage: "checkmark.circle")
-                    } else {
-                        Button("Enable Transcript Alerts") { consent = true }
-                    }
+            .accessibilityIdentifier("brain.mcp.subscription")
+            .sheet(isPresented: $plans) { subscription }
+
+            if model.linked.isEmpty {
+                Button("Connect") { choosingProvider = true }
+                    .accessibilityIdentifier("brain.mcp.connect")
+                    .confirmationDialog("Connect Brain MCP", isPresented: $choosingProvider) {
+                        Button("Sign in with Apple") { Task { await model.signIn("apple") } }
+                        Button("Sign in with Google") { Task { await model.signIn("google") } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text("Use the same account as in ChatGPT.") }
+            } else if !model.chatConnected {
+                Link("Connect ChatGPT", destination: URL(string: "https://chatgpt.com/plugins")!)
+                if model.isTestFlightAccount {
+                    Text("Select I use TestFlight in ChatGPT.").font(.caption)
                 }
-                Text("Notify ChatGPT after Google Drive confirms a new transcript or update.").font(.footnote)
-                DisclosureGroup(model.active ? "Subscription active" : "Subscription") {
+            }
+            if !model.linked.isEmpty && driveReady && model.active && !model.connected {
+                Button("Enable Transcript Alerts") { consent = true }
+            }
+            LabeledContent("Status", value: state)
+                .accessibilityIdentifier("brain.mcp.status")
+            if !model.status.isEmpty { Text(model.status).font(.caption).foregroundStyle(.secondary) }
+            if !model.linked.isEmpty || model.connected || model.chatConnected {
+                Button("Disconnect", role: .destructive) { disconnecting = true }
+                    .accessibilityIdentifier("brain.mcp.disconnect")
+                    .confirmationDialog("Disconnect Brain MCP?", isPresented: $disconnecting, titleVisibility: .visible) {
+                        Button("Disconnect", role: .destructive) {
+                            Task {
+                                if model.linked.isEmpty { await model.disconnect() }
+                                else { await model.signOut() }
+                            }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("This signs you out and disconnects ChatGPT on all devices. Your Drive files and subscription stay in place.")
+                    }
+            }
+        }
+        .disabled(model.busy)
+        .task { await model.refresh() }
+        .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new sessions on this device and its paired Watch? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
+            Button("Allow Transcript Alerts") { Task { await model.enableAlerts() } }
+        }
+    }
+
+    private var subscription: some View {
+        NavigationStack {
+            Form {
+                Section("Subscription") {
                     if !model.active {
                         ForEach(model.products, id: \.id) { product in
                             let monthly = product.id.hasSuffix(".monthly")
@@ -365,40 +392,26 @@ struct BrainTriggerView: View {
                     Link("Privacy", destination: URL(string:"https://brain.dmdrll.com/privacy")!)
                     Link("Terms of Use", destination: URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
                 }
-            }
-            .disabled(model.busy)
-            Section {
-                DisclosureGroup("Setup help") {
-                    Text("Ask Dot to monitor new transcripts and updates. To read files, connect the same Drive account to your assistant.")
+                Section("Brain MCP") {
+                    Text("Alerts notify ChatGPT after Drive confirms a new transcript or update. Connect the same Google Drive account to ChatGPT to read files.")
                     Link("ChatGPT Plugin", destination: URL(string:"https://chatgpt.com/plugins/google-drive")!)
                     Link("Claude Connector", destination: URL(string:"https://claude.com/marketplace/plugins/google-drive")!)
-                    Text("For manual setup in ChatGPT Plugins, add a custom MCP server with OAuth.")
                     Text(verbatim: "https://brain.dmdrll.com/mcp").font(.callout.monospaced()).textSelection(.enabled)
-                }
-                DisclosureGroup("Account controls") {
-                    if !model.linked.isEmpty {
-                        Button("Sign Out of Brain MCP", role: .destructive) { loggingOut = true }
-                            .confirmationDialog("Sign out and disconnect ChatGPT on all devices? Drive files and your subscription stay in place.", isPresented: $loggingOut, titleVisibility: .visible) {
-                                Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
-                            }
-                    }
-                    if model.connected || model.chatConnected {
-                        Button("Disconnect All Assistants", role: .destructive) { Task { await model.disconnect() } }
-                    }
+                    if !model.status.isEmpty { Text(model.status).font(.footnote) }
                     Button("Delete Brain MCP Data", role: .destructive) { deleting = true }
-                        .confirmationDialog("Delete sign-in links, alert and billing records from Brain? This does not cancel your App Store subscription or delete Drive files. Restoring purchases can recreate billing records.", isPresented: $deleting, titleVisibility: .visible) {
+                        .confirmationDialog("Delete sign-in links, alerts and billing records? This keeps your Drive files and does not cancel your App Store subscription.", isPresented: $deleting, titleVisibility: .visible) {
                             Button("Delete Brain MCP Data", role: .destructive) { Task { await model.disconnect(delete: true) } }
                         }
                 }
-                .disabled(model.busy)
             }
+            .formStyle(.grouped)
+            .disabled(model.busy)
+            .navigationTitle("Brain MCP")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { plans = false } } }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Brain MCP")
-        .task { await model.refresh() }
-        .confirmationDialog("Send session IDs, timestamps of updates, phrase numbers and stop markers to Brain and connected assistants for new sessions on this device and its paired Watch? No audio or text is sent by this alert.", isPresented: $consent, titleVisibility: .visible) {
-            Button("Allow Transcript Alerts") { Task { await model.enableAlerts() } }
-        }
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 520)
+        #endif
     }
 }
 #endif

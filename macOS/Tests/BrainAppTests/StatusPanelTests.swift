@@ -1,12 +1,33 @@
 import AppKit
 @testable import BrainApp
 import BrainAppSupport
-import BrainCore
+@testable import BrainCore
 import SwiftUI
 import Testing
 
 @MainActor
 struct StatusPanelTests {
+    @Test func menuKeepsOnlyNotesSettingsAndQuit() throws {
+        let button = BrainActionsMenu.Button()
+        let menu = try #require(button.menu)
+        #expect(!button.isBordered)
+        #expect(button.focusRingType == .none)
+        #expect(menu.items.dropFirst().filter { !$0.isSeparatorItem }.map(\.title)
+            == ["Notes", "Settings…", "Quit Brain"])
+        for item in menu.items.dropFirst() where !item.isSeparatorItem {
+            #expect(item.image == nil)
+            #if compiler(>=6.4)
+            if #available(macOS 27, *) { #expect(item.preferredImageVisibility == .hidden) }
+            #endif
+        }
+        var selected: [String] = []
+        button.actions = BrainActionsMenu(settings: { selected.append("settings") },
+                                         inbox: { selected.append("notes") })
+        menu.performActionForItem(at: 1)
+        menu.performActionForItem(at: 2)
+        #expect(selected == ["notes", "settings"])
+    }
+
     @Test(arguments: [48, 84, 216])
     func timerAndCaptionsStayClearOfControl(diameter: Int) throws {
         for active in [false, true] {
@@ -17,7 +38,7 @@ struct StatusPanelTests {
             } captions: {
                 if active { Color.white.frame(height: 80) }
             }
-            let image = try #require(ImageRenderer(content: controls).cgImage)
+            let image = try #require(ImageRenderer(content: controls.frame(width: 400, height: 610)).cgImage)
             let pixels = NSBitmapImageRep(cgImage: image)
             #expect(image.width == 400 && image.height == 610)
             let top = 305 - diameter / 2
