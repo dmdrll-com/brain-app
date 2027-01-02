@@ -32,7 +32,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Brain transcribes speech on your watch while dictating. Only text is saved and sent to your iPhone.</string>
+	<string>Brain transcribes speech on your watch. Text goes to your iPhone and, if connected, Google Drive. Audio stays in memory.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

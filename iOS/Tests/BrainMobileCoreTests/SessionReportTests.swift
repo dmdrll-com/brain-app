@@ -58,3 +58,18 @@ import BrainMobileCore
     let legacy = try JSONDecoder().decode(DictationPart.self,from:JSONSerialization.data(withJSONObject:old))
     #expect(legacy.phraseStart == nil)
 }
+
+@Test func watchLiveStatsSnapshotCountsOnlyConfirmedWrites() throws {
+    var stats = WatchDeliveryStats()
+    #expect(stats.summary == nil)
+    stats.record(driveSeconds: 4.25, accepted: true)
+    stats.record(driveSeconds: 7, accepted: false)
+    stats.record(driveSeconds: nil, accepted: false)
+    let report = SessionReport(id: UUID(), started: Date(), elapsed: 75, audio: 75, decoded: 74,
+                               restarts: 0, initialCharge: nil, lastCharge: nil, allDay: true,
+                               reason: "Stopped", delivery: stats)
+    let decoded = try JSONDecoder().decode(SessionReport.self, from: JSONEncoder().encode(report))
+    #expect(decoded.summary.contains("Drive 2 · via iPhone 1"))
+    #expect(decoded.summary.contains("7.0 s"))
+    #expect(decoded.summary.contains("MCP accepted from Watch 1"))
+}

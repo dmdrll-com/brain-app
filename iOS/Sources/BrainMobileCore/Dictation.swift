@@ -1,8 +1,6 @@
 import Foundation
 import CryptoKit
-#if os(iOS) || os(macOS)
 import BrainCore
-#endif
 
 /// Each sealed segment is immutable. A retry always carries the same key and content.
 public struct DictationPart: Codable, Sendable, Equatable {
@@ -16,6 +14,7 @@ public struct DictationPart: Codable, Sendable, Equatable {
     // Only set on direct Watch delivery. Never infer a missing prefix from
     // out-of-order WCSession background deliveries or an older Watch build.
     fileprivate var firstOutstanding: Bool?
+    public var verified: WatchDriveProof?
 
     public init(id: UUID, created: Date, index: Int, text: String, final: Bool, phraseStart: Date? = nil, phraseEnd: Date? = nil) {
         self.id = id
@@ -146,6 +145,16 @@ public struct DictationQueue: Sendable {
         if FileManager.default.fileExists(atPath: draft.path) { try FileManager.default.removeItem(at: draft) }
     }
 
+    /// The unverified copy survives a crash or a lost upload response. Do not
+    /// release the next remote write until this receipt is durably attached.
+    public func confirm(_ original: DictationPart, proof: WatchDriveProof) throws {
+        let file = root.appendingPathComponent(original.key + ".part")
+        var saved = try JSONDecoder().decode(DictationPart.self, from: Data(contentsOf: file))
+        guard saved == original else { throw CocoaError(.fileReadCorruptFile) }
+        saved.verified = proof
+        try JSONEncoder().encode(saved).write(to: file, options: .atomic)
+    }
+
     public func recover() throws {
         guard FileManager.default.fileExists(atPath: draft.path) else { return }
         let part = try JSONDecoder().decode(DictationPart.self, from: Data(contentsOf: draft))
@@ -262,7 +271,7 @@ extension DictationPart {
 
     public func prepareForPhone(copies: DriveTranscriptCopies) -> PhoneDelivery {
         let staged = (try? copies.stageWatch(id: id, started: created, index: index, text: text, final: final,
-                                             from: phraseStart, to: phraseEnd, requireVerifiedDrive: true)) == true
+                                             from: phraseStart, to: phraseEnd, requireVerifiedDrive: true, verified: verified)) == true
         return PhoneDelivery(part: self, copies: copies, staged: staged)
     }
 
@@ -300,7 +309,7 @@ extension DictationPart {
         do {
             let staged = try copies.stageWatch(id: id, started: created, index: index, text: text,
                                                final: final, from: phraseStart, to: phraseEnd,
-                                               requireVerifiedDrive: local != .saved)
+                                               requireVerifiedDrive: local != .saved, verified: verified)
             return (staged && local != .saved ? .inboxPending : local, staged)
         } catch {
             return (local == .saved ? .driveQueue : local, false)

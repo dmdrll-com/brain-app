@@ -56,7 +56,7 @@ On iPhone, iPad and Mac, TinyASR shows partial text during dictation. Every two 
 
 On Apple Watch, open **⋯ → Notes**. The complication opens Brain. Tap B to start. Reopening the complication during dictation shows the current transcript. The microphone icon and timer reflect incoming audio frames, including silence. Watch settings show the last session’s captured duration, elapsed time, restart attempts and stop reason. Brain requests a failure haptic on unexpected stops when watchOS permits it. The complication shows a white circle with a black dot while microphone buffers arrive. WidgetKit can delay updates. Brain attempts to restart a stalled audio stream once. If watchOS interrupts the microphone, tap B to start again.
 
-The Watch seals text near pauses after 15 seconds or at 30 seconds, and flushes the last segment on Stop. A local queue keeps unacknowledged text while disconnected. The paired phone writes one Markdown file per session to its configured Inbox. To retry, open Brain on both devices and check the pending count in Watch settings. Keep the file in place and preserve its receipt comment until delivery finishes. The phone confirms a local write. iCloud Drive controls subsequent synchronization.
+The Watch seals text at pauses or after about 12 seconds of continuous speech, and flushes the last segment on Stop. A local queue keeps unacknowledged text while disconnected. The paired phone writes one Markdown file per session to its configured Inbox. To retry, open Brain on both devices and check the pending count in Watch settings. Keep the file in place and preserve its receipt comment until delivery finishes. The phone confirms a local write. iCloud Drive controls subsequent synchronization.
 
 On iPhone with iOS 18 or later, find **Brain → Toggle Transcription** in the Controls gallery. Add it to Control Center, select it under **Settings → Action Button → Controls**, or add it to the Lock Screen. On supported iPhones the control supplies its state and elapsed time for the system preview. iOS decides how to display the preview. Hold the Action Button to change the state. With microphone permission and Live Activities enabled, Brain can request a background start on iOS 26 or later. When necessary it opens the app. A Live Activity shows the timer without transcription text.
 
@@ -78,9 +78,23 @@ My Drive and uses one UTF-8 file per new session. File names include a UUID.
 Keep this folder and its files private and unedited. Your Markdown Inbox
 remains independent. Dictation and Drive copies are free.
 
-* Apple Watch queues text offline. The paired iPhone appends sealed phrases
-  to one file, including a final END line. Delivery depends on watchOS and
-  iOS background execution. Reopen Brain on iPhone to resume pending work.
+* On Apple Watch, start dictation with the paired iPhone nearby. With Drive
+  connected, the phone reserves a single file ID and supplies a short-lived
+  Google access token through an interactive WatchConnectivity reply. The
+  Watch keeps this in memory for the session. The refresh token stays in
+  the phone Keychain. The Watch uploads sealed text directly and checks
+  Drive's response for every revision, including the final END line.
+* For enabled alerts a separate temporary key permits event notifications
+  for just this session. Session History shows direct writes, the slowest
+  direct confirmation and MCP acceptances during live dictation. Reading
+  by the assistant happens separately.
+* The paired phone is needed for setup and token renewal. If direct delivery
+  fails, iPhone resumes the same file from the last verified part. The Watch
+  retains unsaved parts until the phone confirms delivery and the local
+  Markdown copy. Network outages, background scheduling, or an unreachable
+  phone during setup can delay delivery. Open Brain on iPhone to catch up.
+  Disconnecting Drive stops new grants and sends a stop request to Watch.
+  An unreachable Watch can continue until its temporary access expires.
 * iPhone and Mac upload completed notes after saving them locally.
 * Brain reserves the Drive ID before uploading and reads the file metadata
   back from Google. The parent, file ID, session, privacy, size and SHA-256

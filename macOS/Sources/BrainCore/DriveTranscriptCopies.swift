@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// A device-local destination. Only the direct Drive API mode confirms cloud delivery.
 public actor DriveTranscriptCopies {
     public static let shared = DriveTranscriptCopies()
+    public static let watchRevocation = Notification.Name("BrainWatchDriveRevoked")
     private static let destinationKey = "BrainDriveDestination.v1"
     public static var enabled: Bool { UserDefaults.standard.data(forKey: destinationKey) != nil }
     public static var verifiedMode: Bool { shared.destination?.cloud != nil }
@@ -74,17 +75,55 @@ public actor DriveTranscriptCopies {
         status("Connected. New transcripts will be verified on Google Drive.")
     }
 
+    // Both the direct Watch path and phone fallback reserve the same durable ID.
+    // The actor can re-enter during generateIds, so always check the disk again.
+    private func reserve(_ url: URL, grant: Destination, api: DriveRemote) async throws -> DriveRemote.Receipt {
+        if let existing = try? Data(contentsOf: url) {
+            return try JSONDecoder().decode(DriveRemote.Receipt.self, from: existing)
+        }
+        let new = try await api.reserve()
+        guard destination?.id == grant.id else { throw DriveFailure.cancelled }
+        if FileManager.default.fileExists(atPath: url.path) {
+            return try JSONDecoder().decode(DriveRemote.Receipt.self, from: Data(contentsOf: url))
+        }
+        try JSONEncoder().encode(new).write(to: url, options: .atomic)
+        return new
+    }
+
+    public func liveGrant(for request: WatchDriveRequest) async throws -> WatchDriveGrant {
+        guard let grant = destination, let folder = grant.cloud, request.started >= grant.since,
+              request.started.timeIntervalSinceNow < 60,
+              request.renewing != nil || request.started.timeIntervalSinceNow > -120 else { throw DriveFailure.cancelled }
+        let api = remote ?? DriveRemote(id: grant.id)
+        remote = api
+        let url = try prepare(grant).appending(path: request.session.uuidString + ".drive")
+        let (access, expires) = try await api.liveAccess()
+        guard destination?.id == grant.id else { throw DriveFailure.cancelled }
+        if request.renewing != nil && !FileManager.default.fileExists(atPath: url.path) { throw DriveFailure.cancelled }
+        let state = try await reserve(url, grant: grant, api: api)
+        guard request.renewing.map({ $0 == state.fileID }) ?? (state.number == 0) else { throw DriveFailure.cancelled }
+        return WatchDriveGrant(session: request.session, started: request.started, folder: folder, file: state.fileID,
+                               access: access, expires: expires)
+    }
+
+    public nonisolated func valid(_ grant: WatchDriveGrant) -> Bool {
+        guard let current = destination else { return false }
+        return current.cloud == grant.folder && grant.started >= current.since && grant.expires > Date()
+    }
+
     private func deliver(_ pending: URL, grant: Destination, api: DriveRemote) async throws {
         guard let folder = grant.cloud else { throw DriveFailure.cancelled }
         let base = pending.deletingLastPathComponent()
         let update: DriveWatchUpdate
         let body: Data
         let name: String
+        var verified: WatchDriveProof?
         let watch = pending.pathExtension == "watch"
         if watch {
             let phrase = try JSONDecoder().decode(DriveWatchPhrase.self, from:Data(contentsOf:pending))
             update = DriveWatchUpdate(id:phrase.id,started:phrase.started,number:phrase.index+1,final:phrase.final)
             name = phrase.filename
+            verified = phrase.verified
         } else {
             name = pending.lastPathComponent
             let stem = pending.deletingPathExtension().lastPathComponent
@@ -110,9 +149,8 @@ public actor DriveTranscriptCopies {
             // A later WC transfer can arrive first. Do not reserve another file
             // or send out of order while waiting for the start of this session.
             guard update.number == 1 else { throw DriveFailure.unconfirmed }
-            state = try await api.reserve()
-            guard destination?.id == grant.id else { throw DriveFailure.cancelled }
-            try JSONEncoder().encode(state).write(to:stateFile,options:.atomic)
+            guard verified == nil else { throw DriveFailure.unconfirmed }
+            state = try await reserve(stateFile, grant: grant, api: api)
         }
         let local = base.appending(path:"Staging",directoryHint:.isDirectory)
         if state.number < update.number {
@@ -122,10 +160,20 @@ public actor DriveTranscriptCopies {
                 _ = try DriveWatchJournal.deliver(pending, to: local, singleFile: false, privateSpool: true)
                 body = try Data(contentsOf:local.appending(path:name))
             } else { body = try Data(contentsOf:pending) }
-            let receipt = try await api.confirm(body,name:name,folder:folder,previous:state,session:update.id,part:update.number)
+            let receipt: DriveRemote.Receipt
+            if let verified {
+                // The Watch has already read back this revision. By the time WC
+                // delivers it Drive may be many revisions ahead. Never roll it back.
+                guard verified.file == state.fileID, verified.digest == DriveRemote.checksum(body) else {
+                    throw DriveFailure.remoteChanged
+                }
+                receipt = DriveRemote.Receipt(fileID: state.fileID, confirmedHash: verified.digest, number: update.number)
+            } else {
+                receipt = try await api.confirm(body,name:name,folder:folder,previous:state,session:update.id,part:update.number)
+            }
             guard destination?.id == grant.id else { throw DriveFailure.cancelled }
             // Persist the alert before marking this revision delivered. Retries are idempotent on the server.
-            await alert(update)
+            if verified?.alerted != true { await alert(update) }
             guard destination?.id == grant.id else { throw DriveFailure.cancelled }
             try JSONEncoder().encode(receipt).write(to:stateFile,options:.atomic)
         }
@@ -255,6 +303,9 @@ public actor DriveTranscriptCopies {
             try? FileManager.default.removeItem(at: root.appending(path: grant.id.uuidString))
         }
         defaults.removeObject(forKey: Self.destinationKey)
+        #if os(iOS)
+        NotificationCenter.default.post(name: Self.watchRevocation, object: nil)
+        #endif
         defaults.removeObject(forKey: Self.pathKey)
         defaults.removeObject(forKey: Self.statusKey)
     }
@@ -273,14 +324,15 @@ public actor DriveTranscriptCopies {
     // Called on the phone's serial Inbox writer before acknowledging Watch.
     // Never wait for a network-backed file coordinator on that queue.
     public nonisolated func stageWatch(id: UUID, started: Date, index: Int, text: String, final: Bool,
-                                       from: Date?, to: Date?, requireVerifiedDrive: Bool = false) throws -> Bool {
+                                       from: Date?, to: Date?, requireVerifiedDrive: Bool = false,
+                                       verified: WatchDriveProof? = nil) throws -> Bool {
         staging.lock()
         defer { staging.unlock() }
         guard let grant = destination, grant.watchMode != nil, started >= grant.since,
               !requireVerifiedDrive || grant.cloud != nil else { return false }
         guard (0..<1_000_000_000_000).contains(index), text.utf8.count < 48000,
               final || !text.isEmpty else { throw CocoaError(.fileWriteUnknown) }
-        let phrase = DriveWatchPhrase(id: id, started: started, index: index, text: text, final: final, from: from, to: to)
+        let phrase = DriveWatchPhrase(id: id, started: started, index: index, text: text, final: final, from: from, to: to, verified: verified)
         do {
             let file = try prepare(grant).appending(path: phrase.pendingName)
             if FileManager.default.fileExists(atPath: file.path) {

@@ -1,5 +1,30 @@
 import Foundation
 
+/// Counters at the last recording checkpoint. These measure the Watch route
+/// through Drive and MCP acceptance, not completion of a downstream read.
+public struct WatchDeliveryStats: Codable, Sendable, Equatable {
+    private var verified = 0
+    private var alerts = 0
+    private var fallback = 0
+    private var slowest: Double?
+    public init() {}
+
+    public mutating func record(driveSeconds: Double?, accepted: Bool) {
+        guard let seconds = driveSeconds else { fallback += 1; return }
+        verified += 1
+        if accepted { alerts += 1 }
+        if seconds.isFinite && seconds >= 0 { slowest = max(slowest ?? 0, seconds) }
+    }
+
+    public var summary: String? {
+        guard verified + fallback > 0 else { return nil }
+        var lines = ["Live · Watch → Drive \(verified) · via iPhone \(fallback)"]
+        if let slowest { lines.append(String(format: "Slowest direct write %.1f s", slowest)) }
+        if verified > 0 { lines.append("MCP accepted from Watch \(alerts)") }
+        return lines.joined(separator: "\n")
+    }
+}
+
 /// Capture diagnostics only. Speech, audio and device identifiers never enter this archive.
 public struct SessionReport: Codable, Identifiable, Sendable, Equatable {
     public let id: UUID
@@ -12,9 +37,10 @@ public struct SessionReport: Codable, Identifiable, Sendable, Equatable {
     public let lastCharge: Int?
     public let allDay: Bool
     public let reason: String
+    public let delivery: WatchDeliveryStats?
 
     public init(id: UUID, started: Date, elapsed: Int, audio: Double, decoded: Double,
-                restarts: Int, initialCharge: Int?, lastCharge: Int?, allDay: Bool, reason: String) {
+                restarts: Int, initialCharge: Int?, lastCharge: Int?, allDay: Bool, reason: String, delivery: WatchDeliveryStats? = nil) {
         self.id = id
         self.started = started
         self.elapsed = elapsed
@@ -25,12 +51,14 @@ public struct SessionReport: Codable, Identifiable, Sendable, Equatable {
         self.lastCharge = lastCharge
         self.allDay = allDay
         self.reason = reason
+        self.delivery = delivery
     }
 
     public var summary: String {
         var lines = [Self.duration(elapsed),
                      "Audio " + Self.duration(Int(audio)), "ASR " + Self.duration(Int(decoded)),
                      "Restarts \(restarts)", reason]
+        if let text = delivery?.summary { lines.append(text) }
         if let start = initialCharge, let end = lastCharge {
             lines.append("Battery \(start)% → \(end)%")
             if elapsed >= 1800, start - end >= 5, audio >= Double(elapsed) * 0.98 {

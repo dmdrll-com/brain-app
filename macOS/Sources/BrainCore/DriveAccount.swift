@@ -1,5 +1,7 @@
-#if os(macOS) || os(iOS)
+#if os(macOS) || os(iOS) || os(watchOS)
+#if !os(watchOS)
 import AuthenticationServices
+#endif
 import Foundation
 import CryptoKit
 import Security
@@ -20,7 +22,14 @@ enum DriveOAuth {
     static let scheme = client.split(separator: ".").reversed().joined(separator: ".")
     static let redirect = scheme + ":/oauthredirect"
     static let scope = "https://www.googleapis.com/auth/drive.file"
-    static let http = URLSession(configuration: .ephemeral, delegate: DriveRedirectGuard(), delegateQueue: nil)
+    static let http: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        #if os(watchOS)
+        configuration.timeoutIntervalForResource = 8
+        configuration.waitsForConnectivity = false
+        #endif
+        return URLSession(configuration: configuration, delegate: DriveRedirectGuard(), delegateQueue: nil)
+    }()
     static func base64(_ data: Data) -> String {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -35,6 +44,7 @@ enum DriveOAuth {
         let refresh_token: String?
         let expires_in: Int
     }
+    #if !os(watchOS)
     static func exchange(_ fields: [String: String]) async throws -> Tokens {
         var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
         request.httpMethod = "POST"
@@ -74,8 +84,10 @@ enum DriveOAuth {
         return token
     }
     static func forget(_ id: UUID) { SecItemDelete(key(id) as CFDictionary) }
+    #endif
 }
 
+#if !os(watchOS)
 @MainActor final class DriveLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
     private var web: ASWebAuthenticationSession?
     #if os(macOS)
@@ -183,4 +195,5 @@ struct DriveLoginButton: View {
         }
     }
 }
+#endif
 #endif

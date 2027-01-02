@@ -218,3 +218,82 @@ private actor ReadbackGate {
     #expect(await backend.next == 1)
     await copies.disable()
 }
+
+private actor SignalFixture {
+    var parts = [Int]()
+    var fail = false
+
+    func offline() { fail = true }
+
+    func receive(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        #expect(url.absoluteString == "https://brain.dmdrll.com/api/trigger/testflight/watch-signal")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer w.test")
+        let body = try #require(request.httpBody)
+        let obj = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(Set(obj.keys) == ["session", "part", "final"])
+        if fail { throw URLError(.notConnectedToInternet) }
+        parts.append(try #require(obj["part"] as? Int))
+        return (Data(#"{"ok":true}"#.utf8), HTTPURLResponse(url: url, statusCode: 202, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+@Test func watchLiveDeliveryWhilePhoneSuspendedThenResumesWithoutRewriting() async throws {
+    let drive = FakeDrive(), signals = SignalFixture(), grantID = UUID(), session = UUID()
+    let root = FileManager.default.temporaryDirectory.appending(path: grantID.uuidString)
+    defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.removePersistentDomain(forName: grantID.uuidString) }
+    let start = Date()
+    let api = DriveRemote(id: grantID, tokens: .init(access_token: "fixture", refresh_token: "never-transfer", expires_in: 3600),
+                          transport: { try await drive.call($0) })
+    let phone = DriveTranscriptCopies(root: root, suite: grantID.uuidString, alert: { await drive.publish($0) })
+    try await phone.activate(id: grantID, cloud: "folder", api: api, since: start)
+    let request = WatchDriveRequest(session: session, started: start)
+    var grant = try await phone.liveGrant(for: request)
+    grant.sandbox = true
+    grant.signalKey = "w.test"
+    let encoded = try JSONEncoder().encode(grant)
+    #expect(!String(decoding: encoded, as: UTF8.self).contains("never-transfer"))
+    let copy = try JSONDecoder().decode(WatchDriveGrant.self, from: encoded)
+    #expect(copy.matches(request))
+    #expect(!copy.matches(WatchDriveRequest(session: UUID(), started: start)))
+    let watch = WatchDriveStream(copy, transport: { request in
+        if request.url?.host == "brain.dmdrll.com" { return try await signals.receive(request) }
+        return try await drive.call(request)
+    })
+    var receipts = [WatchDriveProof]()
+    // No phone calls, local writes on iPhone or application wakeups during dictation.
+    for i in 0..<34 {
+        if i == 33 { await signals.offline() }
+        let proof = try await watch.append(index: i, text: "Fixture \(i)", final: false, from: start, to: start)
+        let persisted = String(decoding: try JSONEncoder().encode(proof), as: UTF8.self)
+        #expect(!persisted.contains("fixture") && !persisted.contains("w.test"))
+        receipts.append(proof)
+        #expect(await drive.files.count == 1)
+        #expect(await signals.parts == Array(1...min(i+1,33)))
+        #expect(await drive.writes == i+1)
+    }
+    await drive.set(stale: true)
+    await #expect(throws: DriveFailure.self) {
+        _ = try await watch.append(index: 34, text: "Fallback", final: true, from: nil, to: nil)
+    }
+    await drive.set()
+    for i in (0..<34).reversed() {
+        #expect(try phone.stageWatch(id: session, started: start, index: i, text: "Fixture \(i)", final: false,
+                                     from: start, to: start, verified: receipts[i]))
+    }
+    await phone.retry()
+    #expect(await drive.writes == 34)
+    #expect(await drive.alerts == ["34-false"])
+    #expect(try phone.stageWatch(id: session, started: start, index: 34, text: "Fallback", final: true, from: nil, to: nil))
+    await phone.retry()
+    #expect(await drive.writes == 35)
+    #expect(await drive.alerts == ["34-false", "35-true"])
+    #expect(await drive.files.count == 1)
+    #expect(await drive.next == 1)
+    let data = try #require(await drive.files[grant.file])
+    let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+    #expect(lines.count == 35 && lines.last?.contains("#35 END]") == true)
+    await phone.disable()
+    #expect(!phone.valid(grant))
+    await #expect(throws: DriveFailure.self) { _ = try await phone.liveGrant(for: request) }
+}

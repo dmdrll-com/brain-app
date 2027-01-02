@@ -393,6 +393,24 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             status = delete ? "Brain MCP data deleted. Manage your subscription separately." : "Disconnected. Manage your subscription separately."
         } catch { status = "Local alerts stopped. Retry disconnect to revoke server access." }
     }
+    #if os(iOS)
+    public static func authorizeWatch(_ grant: WatchDriveGrant) async -> WatchDriveGrant {
+        let since = UserDefaults.standard.double(forKey: enabled)
+        guard since > 0, grant.started.timeIntervalSince1970 >= since, shared.connected,
+              DriveTranscriptCopies.shared.valid(grant) else { return grant }
+        let realm = shared.sandbox, epoch = shared.generation
+        let binding = DriveOAuth.base64(Data(SHA256.hash(data: Data(grant.session.uuidString.lowercased().utf8))))
+        let body = try? JSONEncoder().encode(["binding": binding])
+        guard let body, let reply = try? await shared.post("watch-lease", body, test: realm),
+              epoch == shared.generation, realm == shared.sandbox, shared.connected,
+              let key = reply["key"] as? String, key.hasPrefix("w."), key.utf8.count == 45 else { return grant }
+        var result = grant
+        result.signalKey = key
+        result.sandbox = realm
+        return result
+    }
+    #endif
+
     func saved(_ part: DriveWatchUpdate) async {
         let since = UserDefaults.standard.double(forKey: Self.enabled)
         guard since > 0, part.started.timeIntervalSince1970 >= since, DriveTranscriptCopies.verifiedMode else { return }

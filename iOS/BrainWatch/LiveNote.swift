@@ -105,6 +105,31 @@ private final class LiveInput: @unchecked Sendable {
     static let shared = LiveNote()
     private let bridge = WatchPhoneBridge()
     private let queue = DictationQueue(root: URL.applicationSupportDirectory.appendingPathComponent("Dictation"))
+    private var stats = WatchDeliveryStats()
+    private var direct: WatchLiveUpload?
+    private var verifying = Set<String>()
+
+    func revokeDrive(at time: Double) {
+        guard created.timeIntervalSince1970 <= time else { return }
+        direct?.cancel()
+        direct = nil
+    }
+
+    private func submit(_ part: DictationPart) {
+        guard let direct else { flush(); return }
+        verifying.insert(part.key)
+        direct.submit(part, queue: queue) { [weak self] proof in
+            guard let self else { return }
+            if self.id == part.id, self.active {
+                self.stats.record(driveSeconds: proof.map { $0.verifiedAt.timeIntervalSince(part.phraseEnd ?? part.created) },
+                                  accepted: proof?.alerted == true)
+            }
+            self.verifying.remove(part.key)
+            self.flush()
+            if part.final && part.id == self.id { self.direct = nil }
+        }
+    }
+
     private var id = UUID()
     private var created = Date()
     private var index = 0
@@ -163,9 +188,10 @@ private final class LiveInput: @unchecked Sendable {
                 report += String(format: "\n~%.1f%% per hour", drain)
             }
         }
+        if let delivery = stats.summary { report += "\n" + delivery }
         let item = SessionReport(id:id, started:created, elapsed:elapsed, audio:meter.seconds,
             decoded:Double(input?.decoded.load(ordering:.relaxed) ?? 0) / 16000, restarts:restarts,
-            initialCharge:initialCharge, lastCharge:lastCharge, allDay:true, reason:reason)
+            initialCharge:initialCharge, lastCharge:lastCharge, allDay:true, reason:reason, delivery:stats)
         UserDefaults.standard.set(report, forKey: "capture.report")
         if let bytes = try? JSONEncoder().encode(item) {
             UserDefaults.standard.set(bytes,forKey:reportCheckpoint)
@@ -328,12 +354,7 @@ private final class LiveInput: @unchecked Sendable {
             phraseStart = nil
             phraseEnd = nil
             index += 1
-            // An earlier direct message may be waiting on a sleeping phone.
-            // Queue this new phrase now, without waiting for that message's reply.
-            if inFlight != nil, let data = try? JSONEncoder().encode(part) {
-                enqueue(part.key, data)
-            }
-            flush()
+            submit(part)
         }
     }
 
@@ -383,8 +404,10 @@ private final class LiveInput: @unchecked Sendable {
         guard ready else { return }
         retry?.cancel()
         do {
-            let files = try queue.pending()
-            pending = files.count
+            let all = try queue.pending()
+            pending = all.count
+            let files = all.filter { !verifying.contains($0.deletingPathExtension().lastPathComponent) }
+            guard !files.isEmpty || all.isEmpty else { return }
             guard !files.isEmpty else {
                 deliveryIssue = nil
                 if !active && message == "Waiting for iPhone" { message = "Saved to Inbox" }
@@ -393,7 +416,14 @@ private final class LiveInput: @unchecked Sendable {
             let session = WCSession.default
             guard session.activationState == .activated else { scheduleRetry(); return }
             guard let first = delivery.next(in: files, prioritizing: id) else { scheduleRetry(); return }
-            guard inFlight == nil else { return }
+            if inFlight != nil {
+                if let latest = files.last(where: { $0.lastPathComponent.hasPrefix(id.uuidString + "-") }),
+                   latest.deletingPathExtension().lastPathComponent != inFlight,
+                   let data = try? Data(contentsOf: latest) {
+                    enqueue(latest.deletingPathExtension().lastPathComponent, data)
+                }
+                return
+            }
             if !session.isReachable {
                 enqueue(first.deletingPathExtension().lastPathComponent, try Data(contentsOf: first))
                 let current = files.filter { $0.lastPathComponent.hasPrefix(id.uuidString + "-") }
@@ -451,6 +481,8 @@ private final class LiveInput: @unchecked Sendable {
         current = ""
         phraseStart = nil
         phraseEnd = nil
+        direct = nil
+        stats = WatchDeliveryStats()
         id = UUID()
         created = Date()
         index = 0
@@ -488,6 +520,7 @@ private final class LiveInput: @unchecked Sendable {
             self.engine = engine
             node.installTap(onBus: 0, bufferSize: 2048, format: nil, block: input.accept)
             try engine.start()
+            direct = WatchLiveUpload(session: id, started: created)
             // Refresh the next action immediately. The complication still waits
             // for real microphone frames before showing the recording dot.
             BrainControlStatus.publish(Date())
@@ -505,6 +538,7 @@ private final class LiveInput: @unchecked Sendable {
             phraseStart = result.1 ?? phraseStart
             phraseEnd = result.2 ?? phraseEnd
             try persist(result.0.isEmpty ? current : result.0, sealed: true, final: true)
+            if index == 0 { direct = nil }
             message = index == 0 ? "" : "Waiting for iPhone"
         } catch {
             do { try persist(current, sealed: true, final: true) }

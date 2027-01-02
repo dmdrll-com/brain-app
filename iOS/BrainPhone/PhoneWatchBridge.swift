@@ -14,8 +14,18 @@ final class PhoneWatchBridge: NSObject, WCSessionDelegate, @unchecked Sendable {
 
     func activate() {
         guard WCSession.isSupported() else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(revokeWatchDrive),
+                                               name: DriveTranscriptCopies.watchRevocation, object: nil)
         WCSession.default.delegate = self
         WCSession.default.activate()
+    }
+
+    @objc private func revokeWatchDrive() {
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        let message = ["driveRevokedAt": Date().timeIntervalSince1970]
+        if session.isReachable { session.sendMessage(message, replyHandler: nil, errorHandler: nil) }
+        session.transferUserInfo(message)
     }
 
     func resumeAudioImports() {
@@ -177,6 +187,20 @@ extension PhoneWatchBridge {
     func session(_ session: WCSession, didReceiveMessageData messageData: Data,
                  replyHandler: @escaping (Data) -> Void) {
         let reply = WatchReply(handler: replyHandler)
+        if let request = try? JSONDecoder().decode(WatchDriveRequest.self, from: messageData) {
+            // Interactive reply only. No access tokens in background transfers,
+            // application context, notifications or either device's queue.
+            Task { @MainActor in
+                let background = DeliveryTime()
+                defer { background.finish() }
+                let drive = DriveTranscriptCopies.shared
+                guard let grant = try? await drive.liveGrant(for: request) else { reply.send(Data()); return }
+                let approved = await BrainTrigger.authorizeWatch(grant)
+                guard drive.valid(approved) else { reply.send(Data()); return }
+                reply.send((try? JSONEncoder().encode(approved)) ?? Data())
+            }
+            return
+        }
         if let part = try? JSONDecoder().decode(DictationPart.self, from: messageData) {
             write(part, reply: reply)
             return

@@ -155,7 +155,7 @@ targets:
         WKCompanionAppBundleIdentifier: org.example.brain.ios
         WKRunsIndependentlyOfCompanionApp: false
         WKSupportsAlwaysOnDisplay: true
-        NSMicrophoneUsageDescription: Brain transcribes speech on your watch while dictating. Only text is saved and sent to your iPhone.
+        NSMicrophoneUsageDescription: Brain transcribes speech on your watch. Text goes to your iPhone and, if connected, Google Drive. Audio stays in memory.
         CFBundleURLTypes:
           - CFBundleURLName: com.deemidroll.brain.capture
             CFBundleURLSchemes: [brain]

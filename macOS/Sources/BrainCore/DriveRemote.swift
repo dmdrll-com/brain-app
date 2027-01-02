@@ -1,4 +1,4 @@
-#if os(macOS) || os(iOS)
+#if os(macOS) || os(iOS) || os(watchOS)
 import Foundation
 import CryptoKit
 
@@ -21,14 +21,24 @@ actor DriveRemote {
         if let tokens { expires = Date().addingTimeInterval(TimeInterval(tokens.expires_in) - 60) }
     }
     func cancel() { stopped = true; tokens = nil }
-    private func access() async throws -> String {
-        if let tokens, expires > Date() { return tokens.access_token }
+    func liveAccess() async throws -> (String, Date) {
+        let token = try await access(minimumLife: 600)
+        return (token, expires)
+    }
+    private func access(minimumLife: TimeInterval = 0) async throws -> String {
+        guard !stopped else { throw DriveFailure.cancelled }
+        if let tokens, expires.timeIntervalSinceNow > minimumLife { return tokens.access_token }
+        #if os(watchOS)
+        // The phone never sends a refresh token to Watch.
+        throw DriveFailure.signIn
+        #else
         let new = try await DriveOAuth.exchange(["grant_type":"refresh_token","refresh_token":DriveOAuth.refreshToken(id)])
         guard !stopped else { throw DriveFailure.cancelled }
         if let next = new.refresh_token { try DriveOAuth.save(next,id:id) }
         tokens = new
         expires = Date().addingTimeInterval(TimeInterval(new.expires_in) - 60)
         return new.access_token
+        #endif
     }
     private func call(_ path: String, query: [String:String], method: String = "GET",
                       body: Data? = nil, type: String = "application/json", match: String? = nil,
@@ -151,6 +161,143 @@ actor DriveRemote {
         let readback = try await call(path,query:["fields":Self.fields])
         guard try confirmed(check(readback.0)) else { throw DriveFailure.unconfirmed }
         return receipt
+    }
+}
+
+/// Only the receipt can leave the active Watch stream. It contains no credentials.
+public struct WatchDriveProof: Codable, Sendable, Equatable {
+    let file: String
+    let digest: String
+    public let alerted: Bool
+    public let verifiedAt: Date
+}
+
+/// Request/reply on the paired WCSession only. Never enqueue or persist the reply.
+public struct WatchDriveRequest: Codable, Sendable {
+    public let session: UUID
+    public let started: Date
+    public let renewing: String?
+    public init(session: UUID, started: Date, renewing: String? = nil) {
+        self.session = session
+        self.started = started
+        self.renewing = renewing
+    }
+}
+
+public struct WatchDriveGrant: Codable, Sendable {
+    let session: UUID
+    let started: Date
+    let folder: String
+    public let file: String
+    let access: String
+    public let expires: Date
+    var signalKey: String?
+    var sandbox = false
+
+    public func matches(_ request: WatchDriveRequest) -> Bool {
+        session == request.session && started == request.started && expires > Date() &&
+            (request.renewing == nil || request.renewing == file)
+    }
+}
+
+/// One writer at a time. Watch owns the head of the session until the first
+/// failure. The phone takes over from the last locally verified prefix.
+public actor WatchDriveStream {
+    private var grant: WatchDriveGrant
+    private var api: DriveRemote
+    private var receipt: DriveRemote.Receipt
+    private var bytes = Data()
+    private var closed = false
+    private var writing = false
+    private let transport: DriveRemote.Transport
+
+    private static func remote(_ grant: WatchDriveGrant, _ transport: @escaping DriveRemote.Transport) -> DriveRemote {
+        DriveRemote(id: grant.session, tokens: .init(access_token: grant.access, refresh_token: nil,
+                    expires_in: Int(grant.expires.timeIntervalSinceNow) + 60), transport: transport)
+    }
+
+    public init(_ grant: WatchDriveGrant) {
+        self.init(grant, transport: { request in
+            let (data, response) = try await DriveOAuth.http.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw DriveFailure.unavailable }
+            return (data, http)
+        })
+    }
+
+    init(_ grant: WatchDriveGrant, transport: @escaping DriveRemote.Transport) {
+        self.grant = grant
+        self.transport = transport
+        self.api = Self.remote(grant, transport)
+        self.receipt = DriveRemote.Receipt(fileID: grant.file)
+    }
+
+    public func renew(_ next: WatchDriveGrant) throws {
+        guard !closed, next.session == grant.session, next.started == grant.started,
+              next.folder == grant.folder, next.file == grant.file,
+              next.expires > Date() else { throw DriveFailure.cancelled }
+        grant = next
+        api = Self.remote(next, transport)
+    }
+
+    public func cancel() async {
+        closed = true
+        await api.cancel()
+    }
+
+    public func append(index: Int, text: String, final: Bool, from: Date?, to: Date?) async throws -> WatchDriveProof {
+        guard !writing, !closed, index == receipt.number, grant.expires > Date(), text.utf8.count < 48000,
+              final || !text.isEmpty else { throw DriveFailure.cancelled }
+        writing = true
+        defer { writing = false }
+        let part = DriveWatchPhrase(id: grant.session, started: grant.started, index: index, text: text,
+                                    final: final, from: from, to: to)
+        bytes += part.line
+        do {
+            let confirmed: DriveRemote.Receipt
+            do { confirmed = try await confirm(part) }
+            catch where !closed && (error is URLError || (error as? DriveFailure) == .unavailable) {
+                // Retry only this exact prefix. A lost ACK is resolved by readback.
+                try await Task.sleep(for: .milliseconds(250))
+                guard !closed else { throw DriveFailure.cancelled }
+                confirmed = try await confirm(part)
+            }
+            guard !closed, let digest = confirmed.confirmedHash else { throw DriveFailure.unconfirmed }
+            receipt = confirmed
+            let verifiedAt = Date()
+            var sent = false
+            do { sent = try await notify(index + 1, final) }
+            catch {
+                // A lost 202 is safe to retry. Server deduplication is shared with iPhone.
+                if !closed { sent = (try? await notify(index + 1, final)) == true }
+            }
+            closed = closed || final
+            return WatchDriveProof(file: grant.file, digest: digest, alerted: sent, verifiedAt: verifiedAt)
+        } catch {
+            closed = true
+            throw error
+        }
+    }
+
+    private func confirm(_ part: DriveWatchPhrase) async throws -> DriveRemote.Receipt {
+        try await api.confirm(bytes, name: part.filename, folder: grant.folder, previous: receipt,
+                              session: grant.session, part: part.index + 1)
+    }
+
+    private func notify(_ number: Int, _ final: Bool) async throws -> Bool {
+        guard let key = grant.signalKey, grant.expires > Date() else { return false }
+        let prefix = grant.sandbox ? "testflight/" : ""
+        let url = URL(string: "https://brain.dmdrll.com/api/trigger/" + prefix + "watch-signal")!
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "session": grant.session.uuidString.lowercased(), "part": number, "final": final
+        ] as [String: Any])
+        let (body, response) = try await transport(request)
+        if response.statusCode >= 500 { throw DriveFailure.unavailable }
+        guard response.statusCode == 202 else { return false }
+        return (try JSONSerialization.jsonObject(with: body) as? [String: Bool])?["ok"] == true
     }
 }
 #endif

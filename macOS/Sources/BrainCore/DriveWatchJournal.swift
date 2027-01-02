@@ -1,4 +1,4 @@
-#if os(iOS) || os(macOS)
+#if os(iOS) || os(macOS) || os(watchOS)
 import CryptoKit
 import Foundation
 
@@ -12,6 +12,7 @@ struct DriveWatchPhrase: Codable, Sendable {
     let final: Bool
     let from: Date?
     let to: Date?
+    var verified: WatchDriveProof? = nil
 
     var pendingName: String {
         id.uuidString + String(format: "-%012lld.watch", Int64(index))
